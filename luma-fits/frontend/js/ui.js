@@ -1,0 +1,134 @@
+// frontend/js/ui.js
+
+function toast(message, type = 'success') {
+  const el = document.createElement('div');
+  el.className = `toast ${type === 'error' ? 'error' : ''}`;
+  el.textContent = message;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+function formatCurrency(amount) {
+  return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(amount || 0);
+}
+
+function formatDate(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function initials(name = '') {
+  return name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase() || 'U';
+}
+
+// --- Dark mode ---
+function initTheme() {
+  const saved = localStorage.getItem('luma-theme') || 'light';
+  document.documentElement.setAttribute('data-theme', saved);
+}
+function toggleTheme() {
+  const current = document.documentElement.getAttribute('data-theme');
+  const next = current === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('luma-theme', next);
+}
+
+// --- Sidebar nav definition, filtered by role ---
+const NAV_ITEMS = [
+  { href: 'dashboard.html', label: 'Dashboard', roles: ['super_admin', 'manager', 'accountant', 'salesperson'], icon: 'grid' },
+  { href: 'sales.html', label: 'Sales / POS', roles: ['super_admin', 'manager', 'salesperson'], icon: 'cart' },
+  { href: 'inventory.html', label: 'Inventory', roles: ['super_admin', 'manager', 'salesperson'], icon: 'box' },
+  { href: 'customers.html', label: 'Customers', roles: ['super_admin', 'manager', 'salesperson'], icon: 'users' },
+  { href: 'commissions.html', label: 'My Commission', roles: ['salesperson'], icon: 'coin' },
+  { href: 'withdrawals.html', label: 'Withdrawals', roles: ['super_admin', 'accountant'], icon: 'send' },
+  { href: 'expenses.html', label: 'Expenses', roles: ['super_admin', 'manager', 'accountant'], icon: 'receipt' },
+  { href: 'reports.html', label: 'Reports', roles: ['super_admin', 'manager', 'accountant'], icon: 'chart' },
+  { href: 'staff.html', label: 'Staff', roles: ['super_admin', 'manager'], icon: 'badge' },
+  { href: 'settings.html', label: 'Settings', roles: ['super_admin'], icon: 'settings' },
+];
+
+const ICONS = {
+  grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+  cart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/></svg>',
+  box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  coin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 9.5c0-1 1-1.8 3-1.8s3 .9 3 1.8-1 1.5-3 1.9-3 1-3 2 1 1.9 3 1.9 3-.8 3-1.9"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>',
+  receipt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 2h16v20l-3-2-3 2-3-2-3 2-3-2-1 2z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-4"/></svg>',
+  badge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="5"/><path d="M6.5 12.5L4 22l8-3 8 3-2.5-9.5"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+};
+
+function renderSidebar(activeHref, role) {
+  const items = NAV_ITEMS.filter((i) => i.roles.includes(role));
+  const grouped = items.map((i) => `
+    <a class="nav-item ${i.href === activeHref ? 'active' : ''}" href="${i.href}">
+      ${ICONS[i.icon]}<span>${i.label}</span>
+    </a>`).join('');
+
+  return `
+    <aside class="sidebar" id="sidebar">
+      <div class="brand"><span class="dot">◆</span> Luma Fits<small>Boutique OS</small></div>
+      <div class="nav-group">${grouped}</div>
+      <div class="sidebar-footer">
+        <hr class="seam" style="margin:0 0 14px;">
+        <a class="nav-item" href="#" onclick="handleLogout(event)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+          <span>Log out</span>
+        </a>
+      </div>
+    </aside>`;
+}
+
+function renderTopbar(user) {
+  return `
+    <header class="topbar">
+      <div style="display:flex; align-items:center; gap:14px;">
+        <button class="icon-btn mobile-toggle" onclick="document.getElementById('sidebar').classList.toggle('open')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </button>
+        <div class="search">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
+          <input placeholder="Search products, customers, receipts…" id="globalSearch">
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" onclick="toggleTheme()" title="Toggle dark mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+        <button class="icon-btn" title="Notifications" onclick="window.location.href='notifications.html'">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+          <span class="badge-dot" id="notifDot" style="display:none;"></span>
+        </button>
+        <div class="avatar">${initials(user.fullName)}</div>
+      </div>
+    </header>`;
+}
+
+// --- Auth guard: run at top of every protected page ---
+let CURRENT_USER = null;
+
+function guardPage(activeHref, callback) {
+  initTheme();
+  fbAuth.onAuthStateChanged(async (fbUser) => {
+    if (!fbUser) {
+      window.location.href = 'index.html';
+      return;
+    }
+    try {
+      const profile = await api.get('/auth/me');
+      CURRENT_USER = profile;
+      document.getElementById('sidebarSlot').innerHTML = renderSidebar(activeHref, profile.role);
+      document.getElementById('topbarSlot').innerHTML = renderTopbar(profile);
+      if (callback) callback(profile);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+}
+
+function handleLogout(e) {
+  e.preventDefault();
+  fbAuth.signOut().then(() => { window.location.href = 'index.html'; });
+}

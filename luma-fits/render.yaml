@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: luma-fits-api
+    runtime: node
+    plan: starter
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: FRONTEND_URL
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_CLIENT_EMAIL
+        sync: false
+      - key: FIREBASE_PRIVATE_KEY
+        sync: false
+      - key: FIREBASE_STORAGE_BUCKET
+        sync: false
+      - key: COOKIE_SECRET
+        generateValue: true
+
+  - type: web
+    name: luma-fits-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: "echo 'no build step'"
+    staticPublishPath: .

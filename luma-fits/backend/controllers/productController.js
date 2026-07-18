@@ -1,0 +1,220 @@
+const { db } = require('../config/firebase');
+const { COLLECTIONS, ROLES } = require('../config/constants');
+const { success, failure } = require('../utils/response');
+const { asyncHandler, logActivity } = require('../middleware/errorHandler');
+const { generateSKU, generateBarcode } = require('../utils/idGenerator');
+
+// POST /api/products  (super_admin, manager)
+const createProduct = asyncHandler(async (req, res) => {
+  const {
+    name, category, brand, colour, size, quantity,
+    costPrice, sellingPrice, supplier, purchaseDate,
+    minStockLevel, imageUrl, branchId,
+  } = req.body;
+
+  if (!name || !category || costPrice == null || sellingPrice == null) {
+    return failure(res, 'name, category, costPrice and sellingPrice are required', 400);
+  }
+
+  const targetBranch = req.user.role === ROLES.SUPER_ADMIN ? (branchId || req.user.branchId) : req.user.branchId;
+
+  const sku = await generateSKU(category);
+  const barcode = await generateBarcode();
+
+  const product = {
+    name,
+    sku,
+    barcode,
+    imageUrl: imageUrl || null,
+    category,
+    brand: brand || null,
+    colour: colour || null,
+    size: size || null,
+    quantity: Number(quantity) || 0,
+    costPrice: Number(costPrice),
+    sellingPrice: Number(sellingPrice),
+    supplier: supplier || null,
+    purchaseDate: purchaseDate || new Date().toISOString(),
+    minStockLevel: Number(minStockLevel) || 5,
+    branchId: targetBranch,
+    active: true,
+    createdBy: req.user.uid,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const ref = await db.collection(COLLECTIONS.PRODUCTS).add(product);
+
+  if (product.quantity > 0) {
+    await db.collection(COLLECTIONS.INVENTORY_LOGS).add({
+      productId: ref.id,
+      type: 'stock_in',
+      quantity: product.quantity,
+      reason: 'Initial stock',
+      userId: req.user.uid,
+      branchId: targetBranch,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  await logActivity({
+    userId: req.user.uid, userName: req.user.fullName, action: 'CREATE_PRODUCT',
+    entity: 'product', entityId: ref.id, branchId: targetBranch,
+  });
+
+  return success(res, { id: ref.id, ...product }, 'Product created', 201);
+});
+
+// GET /api/products?branchId=&category=&search=&lowStock=true
+const listProducts = asyncHandler(async (req, res) => {
+  const { category, lowStock } = req.query;
+  let query = db.collection(COLLECTIONS.PRODUCTS).where('active', '==', true);
+
+  const branchId = req.user.role === ROLES.SUPER_ADMIN ? req.query.branchId : req.user.branchId;
+  if (branchId) query = query.where('branchId', '==', branchId);
+  if (category) query = query.where('category', '==', category);
+
+  const snap = await query.get();
+  let products = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  if (lowStock === 'true') {
+    products = products.filter((p) => p.quantity <= p.minStockLevel);
+  }
+
+  // Simple client-side text search across name/sku/barcode (Firestore has no full-text search natively)
+  const search = (req.query.search || '').toLowerCase().trim();
+  if (search) {
+    products = products.filter((p) =>
+      p.name.toLowerCase().includes(search) ||
+      p.sku.toLowerCase().includes(search) ||
+      (p.barcode || '').includes(search));
+  }
+
+  return success(res, products);
+});
+
+// GET /api/products/barcode/:barcode  (used by camera scanner)
+const getByBarcode = asyncHandler(async (req, res) => {
+  const snap = await db.collection(COLLECTIONS.PRODUCTS)
+    .where('barcode', '==', req.params.barcode)
+    .where('active', '==', true)
+    .limit(1)
+    .get();
+  if (snap.empty) return failure(res, 'Product not found for this barcode', 404);
+  const doc = snap.docs[0];
+  return success(res, { id: doc.id, ...doc.data() });
+});
+
+// GET /api/products/:id
+const getProduct = asyncHandler(async (req, res) => {
+  const doc = await db.collection(COLLECTIONS.PRODUCTS).doc(req.params.id).get();
+  if (!doc.exists) return failure(res, 'Product not found', 404);
+  return success(res, { id: doc.id, ...doc.data() });
+});
+
+// PATCH /api/products/:id  (super_admin, manager)
+const updateProduct = asyncHandler(async (req, res) => {
+  const ref = db.collection(COLLECTIONS.PRODUCTS).doc(req.params.id);
+  const doc = await ref.get();
+  if (!doc.exists) return failure(res, 'Product not found', 404);
+
+  const editable = ['name', 'category', 'brand', 'colour', 'size', 'costPrice',
+    'sellingPrice', 'supplier', 'minStockLevel', 'imageUrl'];
+  const updates = { updatedAt: new Date().toISOString() };
+  for (const field of editable) {
+    if (req.body[field] !== undefined) updates[field] = req.body[field];
+  }
+  await ref.update(updates);
+  await logActivity({
+    userId: req.user.uid, userName: req.user.fullName, action: 'UPDATE_PRODUCT',
+    entity: 'product', entityId: req.params.id, branchId: doc.data().branchId, details: updates,
+  });
+  return success(res, updates, 'Product updated');
+});
+
+// DELETE /api/products/:id  (super_admin only) — soft delete
+const deleteProduct = asyncHandler(async (req, res) => {
+  const ref = db.collection(COLLECTIONS.PRODUCTS).doc(req.params.id);
+  const doc = await ref.get();
+  if (!doc.exists) return failure(res, 'Product not found', 404);
+  await ref.update({ active: false, deletedAt: new Date().toISOString() });
+  await logActivity({
+    userId: req.user.uid, userName: req.user.fullName, action: 'DELETE_PRODUCT',
+    entity: 'product', entityId: req.params.id, branchId: doc.data().branchId,
+  });
+  return success(res, null, 'Product removed');
+});
+
+// POST /api/products/:id/stock  { type: 'in'|'out', quantity, reason }
+const adjustStock = asyncHandler(async (req, res) => {
+  const { type, quantity, reason } = req.body;
+  if (!['in', 'out'].includes(type) || !quantity || quantity <= 0) {
+    return failure(res, 'type must be "in" or "out" and quantity must be > 0', 400);
+  }
+
+  const ref = db.collection(COLLECTIONS.PRODUCTS).doc(req.params.id);
+
+  const newQty = await db.runTransaction(async (tx) => {
+    const doc = await tx.get(ref);
+    if (!doc.exists) throw Object.assign(new Error('Product not found'), { statusCode: 404 });
+    const current = doc.data().quantity;
+    const delta = type === 'in' ? quantity : -quantity;
+    const updated = current + delta;
+    if (updated < 0) throw Object.assign(new Error('Insufficient stock for this operation'), { statusCode: 400 });
+    tx.update(ref, { quantity: updated, updatedAt: new Date().toISOString() });
+    return updated;
+  });
+
+  await db.collection(COLLECTIONS.INVENTORY_LOGS).add({
+    productId: req.params.id,
+    type: type === 'in' ? 'stock_in' : 'stock_out',
+    quantity,
+    reason: reason || null,
+    userId: req.user.uid,
+    branchId: req.user.branchId,
+    createdAt: new Date().toISOString(),
+  });
+
+  return success(res, { quantity: newQty }, 'Stock updated');
+});
+
+// GET /api/products/:id/history
+const getProductHistory = asyncHandler(async (req, res) => {
+  const snap = await db.collection(COLLECTIONS.INVENTORY_LOGS)
+    .where('productId', '==', req.params.id)
+    .orderBy('createdAt', 'desc')
+    .limit(100)
+    .get();
+  return success(res, snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+});
+
+// GET /api/products/summary  — stock value, expected profit, margin (dashboard cards)
+const getInventorySummary = asyncHandler(async (req, res) => {
+  let query = db.collection(COLLECTIONS.PRODUCTS).where('active', '==', true);
+  const branchId = req.user.role === ROLES.SUPER_ADMIN ? req.query.branchId : req.user.branchId;
+  if (branchId) query = query.where('branchId', '==', branchId);
+
+  const snap = await query.get();
+  let stockValue = 0, expectedRevenue = 0, lowStockCount = 0, totalItems = 0;
+
+  snap.docs.forEach((d) => {
+    const p = d.data();
+    stockValue += p.costPrice * p.quantity;
+    expectedRevenue += p.sellingPrice * p.quantity;
+    totalItems += p.quantity;
+    if (p.quantity <= p.minStockLevel) lowStockCount += 1;
+  });
+
+  const expectedProfit = expectedRevenue - stockValue;
+  const margin = stockValue > 0 ? ((expectedProfit / expectedRevenue) * 100).toFixed(2) : '0.00';
+
+  return success(res, {
+    stockValue, expectedRevenue, expectedProfit,
+    profitMarginPercent: Number(margin), lowStockCount, totalItems, totalProducts: snap.size,
+  });
+});
+
+module.exports = {
+  createProduct, listProducts, getByBarcode, getProduct, updateProduct,
+  deleteProduct, adjustStock, getProductHistory, getInventorySummary,
+};

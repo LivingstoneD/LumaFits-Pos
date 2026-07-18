@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inventory — Luma Fits</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="app-shell">
+  <div id="sidebarSlot"></div>
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-header">
+        <div>
+          <div class="eyebrow">Stock</div>
+          <h1>Inventory</h1>
+          <p id="summaryLine">Loading stock summary…</p>
+        </div>
+        <button class="btn btn-gold" id="addProductBtn">+ Add Product</button>
+      </div>
+
+      <div class="grid grid-4" style="margin-bottom:20px;">
+        <div class="stat-card"><div class="label">Stock Value</div><div class="value" id="sumStockValue">—</div></div>
+        <div class="stat-card"><div class="label">Expected Profit</div><div class="value" id="sumProfit">—</div></div>
+        <div class="stat-card"><div class="label">Profit Margin</div><div class="value" id="sumMargin">—</div></div>
+        <div class="stat-card"><div class="label">Low Stock Items</div><div class="value" id="sumLowStock">—</div></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:16px;">
+          <input id="searchInput" placeholder="Search by name, SKU or barcode…" style="flex:1; min-width:220px; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
+          <select id="categoryFilter" style="padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
+            <option value="">All categories</option>
+          </select>
+          <button class="btn btn-outline" id="lowStockToggle">Low stock only</button>
+          <button class="btn btn-outline" id="scanBtn">📷 Scan barcode</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Product</th><th>SKU</th><th>Category</th><th>Size / Colour</th><th>Qty</th><th>Cost</th><th>Price</th><th></th></tr>
+            </thead>
+            <tbody id="productTableBody">
+              <tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:30px;">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Add/Edit Product Modal -->
+<div class="modal-backdrop" id="productModal" style="display:none;">
+  <div class="modal">
+    <h3 style="margin-bottom:16px;">Add Product</h3>
+    <form id="productForm">
+      <div class="grid grid-2">
+        <div class="field"><label>Product Name</label><input id="pf_name" required></div>
+        <div class="field"><label>Category</label><input id="pf_category" required placeholder="e.g. Shirts"></div>
+        <div class="field"><label>Brand</label><input id="pf_brand"></div>
+        <div class="field"><label>Colour</label><input id="pf_colour"></div>
+        <div class="field"><label>Size</label><input id="pf_size" placeholder="e.g. M, 42"></div>
+        <div class="field"><label>Quantity</label><input id="pf_quantity" type="number" min="0" value="0"></div>
+        <div class="field"><label>Cost Price</label><input id="pf_costPrice" type="number" min="0" required></div>
+        <div class="field"><label>Selling Price</label><input id="pf_sellingPrice" type="number" min="0" required></div>
+        <div class="field"><label>Supplier</label><input id="pf_supplier"></div>
+        <div class="field"><label>Minimum Stock Level</label><input id="pf_minStockLevel" type="number" min="0" value="5"></div>
+      </div>
+      <div style="display:flex; gap:10px; margin-top:8px;">
+        <button type="button" class="btn btn-outline btn-full" onclick="closeProductModal()">Cancel</button>
+        <button type="submit" class="btn btn-gold btn-full" id="productSubmitBtn">Save Product</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Barcode Scanner Modal -->
+<div class="modal-backdrop" id="scanModal" style="display:none;">
+  <div class="modal">
+    <h3 style="margin-bottom:16px;">Scan Barcode</h3>
+    <div id="reader" style="width:100%;"></div>
+    <button class="btn btn-outline btn-full" style="margin-top:14px;" onclick="closeScanModal()">Close</button>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+let allProducts = [];
+let showLowStockOnly = false;
+
+guardPage('inventory.html', async () => {
+  await loadSummary();
+  await loadProducts();
+});
+
+async function loadSummary() {
+  try {
+    const s = await api.get('/products/summary');
+    document.getElementById('summaryLine').textContent = `${s.totalProducts} products · ${s.totalItems} units in stock`;
+    document.getElementById('sumStockValue').textContent = formatCurrency(s.stockValue);
+    document.getElementById('sumProfit').textContent = formatCurrency(s.expectedProfit);
+    document.getElementById('sumMargin').textContent = `${s.profitMarginPercent}%`;
+    document.getElementById('sumLowStock').textContent = s.lowStockCount;
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+async function loadProducts() {
+  try {
+    const search = document.getElementById('searchInput').value;
+    const category = document.getElementById('categoryFilter').value;
+    allProducts = await api.get('/products', { search, category, lowStock: showLowStockOnly });
+    populateCategoryFilter(allProducts);
+    renderTable(allProducts);
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+function populateCategoryFilter(products) {
+  const sel = document.getElementById('categoryFilter');
+  const current = sel.value;
+  const categories = [...new Set(products.map((p) => p.category))];
+  sel.innerHTML = '<option value="">All categories</option>' + categories.map((c) => `<option ${c === current ? 'selected' : ''}>${c}</option>`).join('');
+}
+
+function renderTable(products) {
+  const body = document.getElementById('productTableBody');
+  if (!products.length) {
+    body.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:30px;">No products found.</td></tr>';
+    return;
+  }
+  body.innerHTML = products.map((p) => `
+    <tr>
+      <td><strong>${p.name}</strong></td>
+      <td style="font-family:var(--font-mono); font-size:12px;">${p.sku}</td>
+      <td>${p.category}</td>
+      <td>${[p.size, p.colour].filter(Boolean).join(' / ') || '—'}</td>
+      <td>${p.quantity <= p.minStockLevel ? `<span class="pill pill-danger">${p.quantity}</span>` : p.quantity}</td>
+      <td>${formatCurrency(p.costPrice)}</td>
+      <td>${formatCurrency(p.sellingPrice)}</td>
+      <td style="display:flex; gap:6px;">
+        <button class="btn btn-outline btn-sm" onclick="quickStock('${p.id}','in')">Stock In</button>
+        <button class="btn btn-outline btn-sm" onclick="quickStock('${p.id}','out')">Stock Out</button>
+      </td>
+    </tr>`).join('');
+}
+
+async function quickStock(productId, type) {
+  const quantity = prompt(`How many units to ${type === 'in' ? 'add' : 'remove'}?`);
+  if (!quantity || isNaN(quantity) || Number(quantity) <= 0) return;
+  try {
+    await api.post(`/products/${productId}/stock`, { type, quantity: Number(quantity), reason: 'Manual adjustment' });
+    toast('Stock updated');
+    await loadSummary();
+    await loadProducts();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+document.getElementById('searchInput').addEventListener('input', debounce(loadProducts, 350));
+document.getElementById('categoryFilter').addEventListener('change', loadProducts);
+document.getElementById('lowStockToggle').addEventListener('click', (e) => {
+  showLowStockOnly = !showLowStockOnly;
+  e.target.classList.toggle('btn-gold', showLowStockOnly);
+  loadProducts();
+});
+
+function debounce(fn, ms) {
+  let t;
+  return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
+}
+
+// --- Add Product modal ---
+document.getElementById('addProductBtn').addEventListener('click', () => {
+  document.getElementById('productForm').reset();
+  document.getElementById('productModal').style.display = 'flex';
+});
+function closeProductModal() { document.getElementById('productModal').style.display = 'none'; }
+
+document.getElementById('productForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('productSubmitBtn');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    await api.post('/products', {
+      name: document.getElementById('pf_name').value,
+      category: document.getElementById('pf_category').value,
+      brand: document.getElementById('pf_brand').value,
+      colour: document.getElementById('pf_colour').value,
+      size: document.getElementById('pf_size').value,
+      quantity: Number(document.getElementById('pf_quantity').value),
+      costPrice: Number(document.getElementById('pf_costPrice').value),
+      sellingPrice: Number(document.getElementById('pf_sellingPrice').value),
+      supplier: document.getElementById('pf_supplier').value,
+      minStockLevel: Number(document.getElementById('pf_minStockLevel').value),
+    });
+    toast('Product added');
+    closeProductModal();
+    await loadSummary();
+    await loadProducts();
+  } catch (err) { toast(err.message, 'error'); }
+  btn.disabled = false; btn.textContent = 'Save Product';
+});
+
+// --- Barcode scanner ---
+let html5QrCode;
+document.getElementById('scanBtn').addEventListener('click', () => {
+  document.getElementById('scanModal').style.display = 'flex';
+  html5QrCode = new Html5Qrcode('reader');
+  html5QrCode.start({ facingMode: 'environment' }, { fps: 10, qrbox: 220 }, onScanSuccess).catch(() => {
+    toast('Could not access camera', 'error');
+  });
+});
+function closeScanModal() {
+  document.getElementById('scanModal').style.display = 'none';
+  if (html5QrCode) html5QrCode.stop().catch(() => {});
+}
+async function onScanSuccess(decodedText) {
+  closeScanModal();
+  try {
+    const product = await api.get(`/products/barcode/${decodedText}`);
+    toast(`Found: ${product.name} (${product.quantity} in stock)`);
+  } catch (err) { toast('No product matches that barcode', 'error'); }
+}
+</script>
+</body>
+</html>

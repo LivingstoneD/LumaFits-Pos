@@ -1,0 +1,14 @@
+const router = require('express').Router();
+const { authenticate, requireRole } = require('../middleware/auth');
+const { ROLES } = require('../config/constants');
+const ctrl = require('../controllers/commissionController');
+
+router.use(authenticate);
+
+router.get('/my-summary', requireRole(ROLES.SALESPERSON), ctrl.getMyCommissionSummary);
+
+router.get('/withdrawals', ctrl.listWithdrawals);
+router.post('/withdrawals', requireRole(ROLES.SALESPERSON), ctrl.requestWithdrawal);
+router.patch('/withdrawals/:id', requireRole(ROLES.SUPER_ADMIN, ROLES.ACCOUNTANT), ctrl.reviewWithdrawal);
+
+module.exports = router;

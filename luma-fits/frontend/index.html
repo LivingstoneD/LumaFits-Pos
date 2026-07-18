@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Luma Fits — Sign in</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="auth-screen">
+  <div class="auth-art">
+    <div class="eyebrow" style="color:var(--gold)">Luma Fits · Boutique OS</div>
+    <h1>Every stitch,<br>every sale,<br>accounted for.</h1>
+    <p>One dashboard for inventory, sales, commissions and every branch — built for the way a modern tailoring house actually runs.</p>
+    <hr class="seam" style="max-width:220px; margin-top:28px;">
+  </div>
+
+  <div class="auth-form-panel">
+    <div class="auth-form-card">
+      <h2 style="font-size:24px; margin-bottom:6px;">Welcome back</h2>
+      <p style="color:var(--text-muted); font-size:13.5px; margin-bottom:26px;">Sign in with the credentials your admin gave you.</p>
+
+      <div id="alertBox"></div>
+
+      <form id="loginForm">
+        <div class="field">
+          <label>Email</label>
+          <input type="email" id="email" required placeholder="you@lumafits.com" autocomplete="username">
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input type="password" id="password" required placeholder="••••••••" autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn btn-gold btn-full" id="loginBtn">Sign in</button>
+      </form>
+
+      <p style="font-size:12px; color:var(--text-muted); margin-top:20px; text-align:center;">
+        Accounts are created by your Super Admin. Contact them if you need access.
+      </p>
+    </div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="js/firebase-config.js"></script>
+<script>
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('loginBtn');
+  const alertBox = document.getElementById('alertBox');
+  alertBox.innerHTML = '';
+  btn.disabled = true;
+  btn.textContent = 'Signing in…';
+
+  const email = document.getElementById('email').value.trim();
+  const password = document.getElementById('password').value;
+
+  try {
+    await fbAuth.signInWithEmailAndPassword(email, password);
+    window.location.href = 'dashboard.html';
+  } catch (err) {
+    alertBox.innerHTML = `<div class="card" style="border-color:var(--danger); background:rgba(179,67,43,0.06); padding:12px 14px; margin-bottom:16px; font-size:13px; color:var(--danger);">${friendlyError(err.code)}</div>`;
+    btn.disabled = false;
+    btn.textContent = 'Sign in';
+  }
+});
+
+function friendlyError(code) {
+  const map = {
+    'auth/invalid-credential': 'Incorrect email or password.',
+    'auth/user-not-found': 'No account found with that email.',
+    'auth/wrong-password': 'Incorrect email or password.',
+    'auth/too-many-requests': 'Too many attempts. Please wait a moment and try again.',
+    'auth/user-disabled': 'This account has been disabled. Contact your admin.',
+  };
+  return map[code] || 'Something went wrong. Please try again.';
+}
+
+// If already logged in, skip straight to dashboard
+fbAuth.onAuthStateChanged((user) => {
+  if (user) window.location.href = 'dashboard.html';
+});
+</script>
+</body>
+</html>

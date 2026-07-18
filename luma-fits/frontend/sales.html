@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sales — Luma Fits</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<style>
+  .pos-grid { display: grid; grid-template-columns: 1fr 380px; gap: 20px; align-items: start; }
+  @media (max-width: 960px) { .pos-grid { grid-template-columns: 1fr; } }
+  .product-pick { border: 1px solid var(--border); border-radius: 10px; padding: 12px; cursor: pointer; background: var(--surface); }
+  .product-pick:hover { border-color: var(--gold); }
+  .product-pick .name { font-size: 13.5px; font-weight: 600; }
+  .product-pick .meta { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+  .cart-line { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .qty-ctrl { display: flex; align-items: center; gap: 8px; }
+  .qty-ctrl button { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); }
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+  <div id="sidebarSlot"></div>
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-header">
+        <div>
+          <div class="eyebrow">Point of Sale</div>
+          <h1>New Sale</h1>
+          <p>Scan, search, or tap a product to add it to the cart.</p>
+        </div>
+        <button class="btn btn-outline" id="scanBtnPos">📷 Scan barcode</button>
+      </div>
+
+      <div class="pos-grid">
+        <div class="card">
+          <input id="posSearch" placeholder="Search products by name, SKU or barcode…" style="width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); margin-bottom:14px;">
+          <div class="grid grid-3" id="productPicker" style="gap:10px;"></div>
+        </div>
+
+        <div class="card">
+          <h3 style="font-size:15px; margin-bottom:12px;">Cart</h3>
+          <div id="cartLines"><p style="color:var(--text-muted); font-size:13px;">Cart is empty.</p></div>
+          <hr class="seam">
+
+          <div class="field">
+            <label>Customer (optional)</label>
+            <select id="customerSelect"><option value="">Walk-in customer</option></select>
+          </div>
+          <div class="grid grid-2">
+            <div class="field"><label>Discount</label><input id="discountInput" type="number" min="0" value="0"></div>
+            <div class="field"><label>Tax</label><input id="taxInput" type="number" min="0" value="0"></div>
+          </div>
+          <div class="field">
+            <label>Delivery status</label>
+            <select id="deliveryStatus">
+              <option value="picked_up">Picked up (commission earned now)</option>
+              <option value="pending_delivery">Pending delivery (commission on delivery)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Payment method</label>
+            <select id="paymentMethod">
+              <option value="cash">Cash</option>
+              <option value="pos">POS</option>
+              <option value="transfer">Transfer</option>
+              <option value="qr">QR Code Payment</option>
+            </select>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; font-size:14px; padding:10px 0;">
+            <span>Subtotal</span><strong id="subtotalDisplay">₦0</strong>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:16px; font-family:var(--font-display); padding:6px 0 16px;">
+            <span>Total</span><strong id="totalDisplay">₦0</strong>
+          </div>
+
+          <button class="btn btn-gold btn-full" id="checkoutBtn" disabled>Complete Sale</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="scanModal" style="display:none;">
+  <div class="modal">
+    <h3 style="margin-bottom:16px;">Scan Barcode</h3>
+    <div id="reader" style="width:100%;"></div>
+    <button class="btn btn-outline btn-full" style="margin-top:14px;" onclick="closeScanModal()">Close</button>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="receiptModal" style="display:none;">
+  <div class="modal">
+    <div style="text-align:center;">
+      <div style="font-size:36px;">✓</div>
+      <h3>Sale Complete</h3>
+      <p style="color:var(--text-muted); font-size:13px; margin-bottom:6px;" id="receiptNumber"></p>
+      <p style="font-family:var(--font-display); font-size:24px; margin-bottom:20px;" id="receiptTotal"></p>
+      <div style="display:flex; gap:10px;">
+        <button class="btn btn-outline btn-full" onclick="window.print()">Print</button>
+        <button class="btn btn-gold btn-full" onclick="closeReceiptModal()">New Sale</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+let products = [];
+let cart = []; // { productId, name, sellingPrice, quantity, maxQuantity }
+
+guardPage('sales.html', async () => {
+  await loadProducts();
+  await loadCustomers();
+});
+
+async function loadProducts() {
+  try {
+    products = await api.get('/products');
+    renderPicker(products);
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+async function loadCustomers() {
+  try {
+    const customers = await api.get('/customers');
+    const sel = document.getElementById('customerSelect');
+    sel.innerHTML = '<option value="">Walk-in customer</option>' +
+      customers.map((c) => `<option value="${c.id}">${c.fullName} — ${c.phone}</option>`).join('');
+  } catch (err) { /* non-fatal */ }
+}
+
+function renderPicker(list) {
+  const el = document.getElementById('productPicker');
+  if (!list.length) { el.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">No products found.</p>'; return; }
+  el.innerHTML = list.map((p) => `
+    <div class="product-pick" onclick="addToCart('${p.id}')">
+      <div class="name">${p.name}</div>
+      <div class="meta">${p.size || ''} ${p.colour || ''} · ${formatCurrency(p.sellingPrice)}</div>
+      <div class="meta">${p.quantity} in stock</div>
+    </div>`).join('');
+}
+
+document.getElementById('posSearch').addEventListener('input', (e) => {
+  const q = e.target.value.toLowerCase();
+  renderPicker(products.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)));
+});
+
+function addToCart(productId) {
+  const p = products.find((x) => x.id === productId);
+  if (!p) return;
+  if (p.quantity < 1) { toast('This product is out of stock', 'error'); return; }
+  const existing = cart.find((l) => l.productId === productId);
+  if (existing) {
+    if (existing.quantity >= p.quantity) { toast('No more stock available', 'error'); return; }
+    existing.quantity += 1;
+  } else {
+    cart.push({ productId, name: p.name, sellingPrice: p.sellingPrice, quantity: 1, maxQuantity: p.quantity });
+  }
+  renderCart();
+}
+
+function changeQty(productId, delta) {
+  const line = cart.find((l) => l.productId === productId);
+  if (!line) return;
+  line.quantity += delta;
+  if (line.quantity <= 0) cart = cart.filter((l) => l.productId !== productId);
+  else if (line.quantity > line.maxQuantity) { toast('No more stock available', 'error'); line.quantity = line.maxQuantity; }
+  renderCart();
+}
+
+function renderCart() {
+  const el = document.getElementById('cartLines');
+  const btn = document.getElementById('checkoutBtn');
+  if (!cart.length) {
+    el.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">Cart is empty.</p>';
+    btn.disabled = true;
+  } else {
+    el.innerHTML = cart.map((l) => `
+      <div class="cart-line">
+        <div>
+          <div style="font-weight:600;">${l.name}</div>
+          <div style="color:var(--text-muted); font-size:11.5px;">${formatCurrency(l.sellingPrice)} each</div>
+        </div>
+        <div class="qty-ctrl">
+          <button onclick="changeQty('${l.productId}',-1)">–</button>
+          <span>${l.quantity}</span>
+          <button onclick="changeQty('${l.productId}',1)">+</button>
+        </div>
+      </div>`).join('');
+    btn.disabled = false;
+  }
+  updateTotals();
+}
+
+function updateTotals() {
+  const subtotal = cart.reduce((s, l) => s + l.sellingPrice * l.quantity, 0);
+  const discount = Number(document.getElementById('discountInput').value) || 0;
+  const tax = Number(document.getElementById('taxInput').value) || 0;
+  const total = Math.max(0, subtotal - discount + tax);
+  document.getElementById('subtotalDisplay').textContent = formatCurrency(subtotal);
+  document.getElementById('totalDisplay').textContent = formatCurrency(total);
+}
+document.getElementById('discountInput').addEventListener('input', updateTotals);
+document.getElementById('taxInput').addEventListener('input', updateTotals);
+
+document.getElementById('checkoutBtn').addEventListener('click', async () => {
+  const subtotal = cart.reduce((s, l) => s + l.sellingPrice * l.quantity, 0);
+  const discount = Number(document.getElementById('discountInput').value) || 0;
+  const tax = Number(document.getElementById('taxInput').value) || 0;
+  const total = Math.max(0, subtotal - discount + tax);
+  const btn = document.getElementById('checkoutBtn');
+  btn.disabled = true; btn.textContent = 'Processing…';
+
+  try {
+    const sale = await api.post('/sales', {
+      items: cart.map((l) => ({ productId: l.productId, quantity: l.quantity })),
+      customerId: document.getElementById('customerSelect').value || undefined,
+      discount, tax,
+      deliveryStatus: document.getElementById('deliveryStatus').value,
+      payments: [{ method: document.getElementById('paymentMethod').value, amount: total }],
+    });
+    document.getElementById('receiptNumber').textContent = sale.receiptNumber;
+    document.getElementById('receiptTotal').textContent = formatCurrency(sale.total);
+    document.getElementById('receiptModal').style.display = 'flex';
+    cart = [];
+    renderCart();
+    await loadProducts();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  btn.disabled = false; btn.textContent = 'Complete Sale';
+});
+
+function closeReceiptModal() { document.getElementById('receiptModal').style.display = 'none'; }
+
+// --- Barcode scanner ---
+let html5QrCode;
+document.getElementById('scanBtnPos').addEventListener('click', () => {
+  document.getElementById('scanModal').style.display = 'flex';
+  html5QrCode = new Html5Qrcode('reader');
+  html5QrCode.start({ facingMode: 'environment' }, { fps: 10, qrbox: 220 }, onScanSuccess).catch(() => {
+    toast('Could not access camera', 'error');
+  });
+});
+function closeScanModal() {
+  document.getElementById('scanModal').style.display = 'none';
+  if (html5QrCode) html5QrCode.stop().catch(() => {});
+}
+async function onScanSuccess(decodedText) {
+  closeScanModal();
+  try {
+    const product = await api.get(`/products/barcode/${decodedText}`);
+    addToCart(product.id);
+    if (!products.find((p) => p.id === product.id)) products.push(product);
+    toast(`Added: ${product.name}`);
+  } catch (err) { toast('No product matches that barcode', 'error'); }
+}
+</script>
+</body>
+</html>

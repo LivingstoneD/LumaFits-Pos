@@ -1,0 +1,22 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // All reads/writes for business data go through the backend (Firebase Admin SDK,
+    // which bypasses these rules). These rules exist as a safety net in case the
+    // client SDK is ever used directly, and to make the intent explicit:
+    // by default, nothing is readable or writable straight from the browser.
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Example of what a locked-down direct-read rule would look like if you
+    // later decide to let authenticated users read their OWN profile directly
+    // (currently the backend's /api/auth/me route is used instead):
+    //
+    // match /users/{userId} {
+    //   allow read: if request.auth != null && request.auth.uid == userId;
+    // }
+  }
+}

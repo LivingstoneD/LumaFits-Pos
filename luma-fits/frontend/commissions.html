@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Commission — Luma Fits</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="app-shell">
+  <div id="sidebarSlot"></div>
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-header">
+        <div>
+          <div class="eyebrow">Earnings</div>
+          <h1>My Commission</h1>
+          <p>Track what you've earned and request a withdrawal.</p>
+        </div>
+      </div>
+
+      <div class="grid grid-3" style="margin-bottom:22px;">
+        <div class="stat-card"><div class="label">Earned</div><div class="value" id="earnedVal">—</div></div>
+        <div class="stat-card"><div class="label">Pending (awaiting delivery)</div><div class="value" id="pendingVal">—</div></div>
+        <div class="stat-card"><div class="label">Withdrawable Balance</div><div class="value" id="withdrawableVal">—</div></div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3 style="font-size:15px; margin-bottom:14px;">Request Withdrawal</h3>
+          <form id="withdrawForm">
+            <div class="field"><label>Amount</label><input id="wd_amount" type="number" min="1" required></div>
+            <button type="submit" class="btn btn-gold btn-full">Submit Request</button>
+          </form>
+          <hr class="seam">
+          <h3 style="font-size:15px; margin-bottom:14px;">Bank Details</h3>
+          <form id="bankForm">
+            <div class="field"><label>Bank Name</label><input id="bf_bankName"></div>
+            <div class="field"><label>Account Number</label><input id="bf_accountNumber"></div>
+            <div class="field"><label>Account Name</label><input id="bf_accountName"></div>
+            <button type="submit" class="btn btn-outline btn-full">Update Bank Details</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3 style="font-size:15px; margin-bottom:14px;">Withdrawal History</h3>
+          <div id="withdrawHistory"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+let profile;
+guardPage('commissions.html', async (user) => {
+  profile = user;
+  document.getElementById('bf_bankName').value = user.bankName || '';
+  document.getElementById('bf_accountNumber').value = user.accountNumber || '';
+  document.getElementById('bf_accountName').value = user.accountName || '';
+  await loadSummary();
+  await loadHistory();
+});
+
+async function loadSummary() {
+  try {
+    const s = await api.get('/commissions/my-summary');
+    document.getElementById('earnedVal').textContent = formatCurrency(s.earned);
+    document.getElementById('pendingVal').textContent = formatCurrency(s.pending);
+    document.getElementById('withdrawableVal').textContent = formatCurrency(s.withdrawableBalance);
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+async function loadHistory() {
+  try {
+    const list = await api.get('/commissions/withdrawals');
+    const el = document.getElementById('withdrawHistory');
+    if (!list.length) { el.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">No withdrawal requests yet.</p>'; return; }
+    el.innerHTML = list.map((w) => `
+      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border); font-size:13.5px;">
+        <span>${formatDate(w.createdAt)}</span>
+        <strong>${formatCurrency(w.amount)}</strong>
+        <span class="pill pill-${w.status === 'approved' ? 'success' : w.status === 'rejected' ? 'danger' : 'warn'}">${w.status}</span>
+      </div>`).join('');
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+document.getElementById('withdrawForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api.post('/commissions/withdrawals', { amount: Number(document.getElementById('wd_amount').value) });
+    toast('Withdrawal request submitted');
+    document.getElementById('withdrawForm').reset();
+    await loadSummary();
+    await loadHistory();
+  } catch (err) { toast(err.message, 'error'); }
+});
+
+document.getElementById('bankForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api.patch('/auth/me', {
+      bankName: document.getElementById('bf_bankName').value,
+      accountNumber: document.getElementById('bf_accountNumber').value,
+      accountName: document.getElementById('bf_accountName').value,
+    });
+    toast('Bank details updated');
+  } catch (err) { toast(err.message, 'error'); }
+});
+</script>
+</body>
+</html>

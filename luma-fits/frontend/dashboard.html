@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — Luma Fits</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="app-shell">
+  <div id="sidebarSlot"></div>
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-header">
+        <div>
+          <div class="eyebrow">Overview</div>
+          <h1 id="greeting">Dashboard</h1>
+          <p>Here's how Luma Fits is performing right now.</p>
+        </div>
+        <select id="branchFilter" class="field" style="display:none; width:200px; margin:0;"></select>
+      </div>
+
+      <div class="grid grid-4" id="statCards" style="margin-bottom:22px;">
+        <!-- stat cards injected here -->
+      </div>
+
+      <div class="grid grid-2" style="margin-bottom:22px;">
+        <div class="card">
+          <h3 style="font-size:15px; margin-bottom:14px;">Revenue &amp; profit trend</h3>
+          <canvas id="trendChart" height="180"></canvas>
+        </div>
+        <div class="card">
+          <h3 style="font-size:15px; margin-bottom:14px;">Top selling products</h3>
+          <canvas id="productChart" height="180"></canvas>
+        </div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3 style="font-size:15px; margin-bottom:14px;">Top salespersons</h3>
+          <div id="topSalespersons"></div>
+        </div>
+        <div class="card">
+          <h3 style="font-size:15px; margin-bottom:14px;">Attention needed</h3>
+          <div id="attentionList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+guardPage('dashboard.html', async (user) => {
+  document.getElementById('greeting').textContent = `Good day, ${user.fullName.split(' ')[0]}`;
+
+  try {
+    const overview = await api.get('/dashboard/overview');
+    renderStatCards(overview, user.role);
+    renderTopSalespersons(overview.topSalespersons);
+    renderAttention(overview);
+    renderProductChart(overview.topProducts);
+  } catch (err) { toast(err.message, 'error'); }
+
+  try {
+    const trend = await api.get('/dashboard/trend', { days: 30 });
+    renderTrendChart(trend);
+  } catch (err) { /* non-fatal */ }
+});
+
+function renderStatCards(o, role) {
+  const cards = [
+    { label: "Today's Sales", value: formatCurrency(o.sales.today) },
+    { label: 'Monthly Sales', value: formatCurrency(o.sales.month) },
+    { label: 'Net Profit', value: formatCurrency(o.netProfit) },
+    { label: 'Stock Value', value: formatCurrency(o.stockValue) },
+  ];
+  document.getElementById('statCards').innerHTML = cards.map((c) => `
+    <div class="stat-card">
+      <div class="label">${c.label}</div>
+      <div class="value">${c.value}</div>
+    </div>`).join('');
+}
+
+function renderTopSalespersons(list) {
+  const el = document.getElementById('topSalespersons');
+  if (!list || !list.length) { el.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">No sales recorded yet.</p>'; return; }
+  el.innerHTML = list.map((s, i) => `
+    <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 0; ${i < list.length - 1 ? 'border-bottom:1px solid var(--border);' : ''}">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <div class="avatar" style="width:30px; height:30px; font-size:12px;">${initials(s.name)}</div>
+        <span style="font-size:13.5px;">${s.name}</span>
+      </div>
+      <strong style="font-size:13.5px;">${formatCurrency(s.total)}</strong>
+    </div>`).join('');
+}
+
+function renderAttention(o) {
+  const items = [];
+  if (o.lowStockCount > 0) items.push({ text: `${o.lowStockCount} product(s) low on stock`, type: 'warn', link: 'inventory.html?filter=low' });
+  if (o.pendingDeliveries > 0) items.push({ text: `${o.pendingDeliveries} deliveries pending`, type: 'gold', link: 'sales.html?filter=pending' });
+  if (o.pendingWithdrawals > 0) items.push({ text: `${o.pendingWithdrawals} withdrawal request(s) awaiting approval`, type: 'danger', link: 'withdrawals.html' });
+  const el = document.getElementById('attentionList');
+  if (!items.length) { el.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">All clear — nothing needs attention.</p>'; return; }
+  el.innerHTML = items.map((i) => `
+    <a href="${i.link}" style="display:flex; align-items:center; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border);">
+      <span style="font-size:13.5px;">${i.text}</span>
+      <span class="pill pill-${i.type === 'warn' ? 'warn' : i.type === 'danger' ? 'danger' : 'gold'}">Review</span>
+    </a>`).join('');
+}
+
+function renderTrendChart(series) {
+  const ctx = document.getElementById('trendChart');
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: series.map((s) => s.date.slice(5)),
+      datasets: [
+        { label: 'Revenue', data: series.map((s) => s.revenue), borderColor: '#c9a24b', backgroundColor: 'rgba(201,162,75,0.12)', fill: true, tension: 0.35 },
+        { label: 'Profit', data: series.map((s) => s.profit), borderColor: '#14110f', backgroundColor: 'rgba(20,17,15,0.06)', fill: true, tension: 0.35 },
+      ],
+    },
+    options: { responsive: true, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true } } },
+  });
+}
+
+function renderProductChart(products) {
+  const ctx = document.getElementById('productChart');
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: (products || []).map((p) => p.name),
+      datasets: [{ label: 'Units sold', data: (products || []).map((p) => p.qty), backgroundColor: '#c9a24b', borderRadius: 6 }],
+    },
+    options: { responsive: true, plugins: { legend: { display: false } }, indexAxis: 'y' },
+  });
+}
+</script>
+</body>
+</html>

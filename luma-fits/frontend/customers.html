@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Customers — Luma Fits</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="app-shell">
+  <div id="sidebarSlot"></div>
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-header">
+        <div>
+          <div class="eyebrow">Relationships</div>
+          <h1>Customers</h1>
+          <p>Track measurements, preferences and purchase history.</p>
+        </div>
+        <button class="btn btn-gold" id="addCustomerBtn">+ Add Customer</button>
+      </div>
+
+      <div class="card">
+        <input id="custSearch" placeholder="Search by name, phone or size…" style="width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); margin-bottom:16px;">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Phone</th><th>Sizes</th><th>Total Spent</th><th>Loyalty Pts</th><th></th></tr></thead>
+            <tbody id="custTableBody"><tr><td colspan="6" style="text-align:center; padding:30px; color:var(--text-muted);">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="customerModal" style="display:none;">
+  <div class="modal">
+    <h3 style="margin-bottom:16px;">Add Customer</h3>
+    <form id="customerForm">
+      <div class="grid grid-2">
+        <div class="field"><label>Full Name</label><input id="cf_name" required></div>
+        <div class="field"><label>Phone</label><input id="cf_phone" required></div>
+        <div class="field"><label>WhatsApp</label><input id="cf_whatsapp"></div>
+        <div class="field"><label>Email</label><input id="cf_email" type="email"></div>
+        <div class="field"><label>Gender</label>
+          <select id="cf_gender"><option value="">—</option><option>Male</option><option>Female</option><option>Other</option></select>
+        </div>
+        <div class="field"><label>Birthday</label><input id="cf_birthday" type="date"></div>
+        <div class="field"><label>Shirt Size</label><input id="cf_shirtSize"></div>
+        <div class="field"><label>Trouser Size</label><input id="cf_trouserSize"></div>
+        <div class="field"><label>Shoe Size</label><input id="cf_shoeSize"></div>
+      </div>
+      <div class="field"><label>Address</label><input id="cf_address"></div>
+      <div class="field"><label>Notes</label><textarea id="cf_notes" rows="2"></textarea></div>
+      <div style="display:flex; gap:10px; margin-top:8px;">
+        <button type="button" class="btn btn-outline btn-full" onclick="closeCustomerModal()">Cancel</button>
+        <button type="submit" class="btn btn-gold btn-full" id="custSubmitBtn">Save Customer</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+guardPage('customers.html', async () => { await loadCustomers(); });
+
+async function loadCustomers() {
+  try {
+    const search = document.getElementById('custSearch').value;
+    const customers = await api.get('/customers', { search });
+    renderTable(customers);
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+function renderTable(customers) {
+  const body = document.getElementById('custTableBody');
+  if (!customers.length) {
+    body.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:30px; color:var(--text-muted);">No customers yet.</td></tr>';
+    return;
+  }
+  body.innerHTML = customers.map((c) => `
+    <tr>
+      <td><strong>${c.fullName}</strong></td>
+      <td>${c.phone}</td>
+      <td style="font-size:12px; color:var(--text-muted);">${[c.measurements?.shirtSize, c.measurements?.trouserSize, c.measurements?.shoeSize].filter(Boolean).join(' · ') || '—'}</td>
+      <td>${formatCurrency(c.totalSpent)}</td>
+      <td><span class="pill pill-gold">${c.loyaltyPoints || 0} pts</span></td>
+      <td><a href="#" class="btn btn-outline btn-sm">View</a></td>
+    </tr>`).join('');
+}
+
+document.getElementById('custSearch').addEventListener('input', debounce(loadCustomers, 350));
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+document.getElementById('addCustomerBtn').addEventListener('click', () => {
+  document.getElementById('customerForm').reset();
+  document.getElementById('customerModal').style.display = 'flex';
+});
+function closeCustomerModal() { document.getElementById('customerModal').style.display = 'none'; }
+
+document.getElementById('customerForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('custSubmitBtn');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    await api.post('/customers', {
+      fullName: document.getElementById('cf_name').value,
+      phone: document.getElementById('cf_phone').value,
+      whatsapp: document.getElementById('cf_whatsapp').value,
+      email: document.getElementById('cf_email').value,
+      gender: document.getElementById('cf_gender').value,
+      birthday: document.getElementById('cf_birthday').value,
+      address: document.getElementById('cf_address').value,
+      notes: document.getElementById('cf_notes').value,
+      measurements: {
+        shirtSize: document.getElementById('cf_shirtSize').value,
+        trouserSize: document.getElementById('cf_trouserSize').value,
+        shoeSize: document.getElementById('cf_shoeSize').value,
+      },
+    });
+    toast('Customer added');
+    closeCustomerModal();
+    await loadCustomers();
+  } catch (err) { toast(err.message, 'error'); }
+  btn.disabled = false; btn.textContent = 'Save Customer';
+});
+</script>
+</body>
+</html>
