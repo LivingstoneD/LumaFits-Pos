@@ -4,12 +4,12 @@
 // data goes through the backend REST API so RBAC is enforced server-side).
 
 var firebaseConfig = {
-  apiKey: "YOUR_FIREBASE_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID",
+  apiKey: "AIzaSyAmUTCsUsP2A6W0mKkQ9TrZeiU3FPXvqvc",
+  authDomain: "lumafits-pos.firebaseapp.com",
+  projectId: "lumafits-pos",
+  storageBucket: "lumafits-pos.firebasestorage.app",
+  messagingSenderId: "289621374868",
+  appId: "1:289621374868:web:05ce8607c0e4bdd75e8181"
 };
 
 if (!firebase.apps.length) {

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Withdrawals — Luma Fits</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="app-shell">
+  <div id="sidebarSlot"></div>
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-header">
+        <div>
+          <div class="eyebrow">Payouts</div>
+          <h1>Withdrawal Requests</h1>
+          <p>Review and approve salesperson commission withdrawals.</p>
+        </div>
+      </div>
+
+      <div class="grid grid-3" style="margin-bottom:20px;">
+        <div class="stat-card">
+          <div class="icon-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div>
+          <div class="label">Pending</div>
+          <div class="value" id="statPending">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="icon-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 6L9 17l-5-5"/></svg></div>
+          <div class="label">Approved (all time)</div>
+          <div class="value" id="statApproved">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="icon-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg></div>
+          <div class="label">Rejected (all time)</div>
+          <div class="value" id="statRejected">—</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:16px;">
+          <select id="statusFilter" style="padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="">All</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Salesperson</th><th>Amount</th><th>Bank Details</th><th>Status</th><th></th></tr></thead>
+            <tbody id="withdrawalsBody"><tr><td colspan="6" style="text-align:center; padding:30px; color:var(--text-muted);">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+var allWithdrawals = [];
+
+guardPage('withdrawals.html', async (user) => {
+  if (user.role !== 'super_admin' && user.role !== 'accountant') {
+    document.querySelector('.content').innerHTML = '<div class="card">You do not have access to this page.</div>';
+    return;
+  }
+  await loadWithdrawals();
+});
+
+async function loadWithdrawals() {
+  try {
+    allWithdrawals = await api.get('/commissions/withdrawals');
+    renderStats(allWithdrawals);
+    applyFilter();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+function renderStats(list) {
+  const sum = (status) => list.filter((w) => w.status === status).reduce((s, w) => s + w.amount, 0);
+  document.getElementById('statPending').textContent = formatCurrency(sum('pending'));
+  document.getElementById('statApproved').textContent = formatCurrency(sum('approved'));
+  document.getElementById('statRejected').textContent = formatCurrency(sum('rejected'));
+}
+
+function applyFilter() {
+  const status = document.getElementById('statusFilter').value;
+  const filtered = status ? allWithdrawals.filter((w) => w.status === status) : allWithdrawals;
+  renderTable(filtered);
+}
+document.getElementById('statusFilter').addEventListener('change', applyFilter);
+
+function renderTable(list) {
+  const body = document.getElementById('withdrawalsBody');
+  if (!list.length) {
+    body.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:30px; color:var(--text-muted);">No withdrawal requests found.</td></tr>';
+    return;
+  }
+  body.innerHTML = list.map((w) => `
+    <tr>
+      <td>${formatDate(w.createdAt)}</td>
+      <td><strong>${w.salespersonName}</strong></td>
+      <td>${formatCurrency(w.amount)}</td>
+      <td style="font-size:12px; color:var(--text-muted);">${w.bankName || '—'} · ${w.accountNumber || '—'}<br>${w.accountName || ''}</td>
+      <td><span class="pill pill-${w.status === 'approved' ? 'success' : w.status === 'rejected' ? 'danger' : 'warn'}">${w.status}</span></td>
+      <td>
+        ${w.status === 'pending' ? `
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-gold btn-sm" onclick="review('${w.id}','approved')">Approve</button>
+            <button class="btn btn-outline btn-sm" onclick="review('${w.id}','rejected')">Reject</button>
+          </div>` : '—'}
+      </td>
+    </tr>`).join('');
+}
+
+async function review(id, status) {
+  let note = null;
+  if (status === 'rejected') {
+    note = prompt('Optional: add a reason for rejecting this request');
+    if (note === null) return; // cancelled
+  } else if (!confirm(`Approve this withdrawal? This confirms payment has been (or will be) made outside the app.`)) {
+    return;
+  }
+  try {
+    await api.patch(`/commissions/withdrawals/${id}`, { status, note });
+    toast(`Withdrawal ${status}`);
+    await loadWithdrawals();
+  } catch (err) { toast(err.message, 'error'); }
+}
+</script>
+</body>
+</html>
