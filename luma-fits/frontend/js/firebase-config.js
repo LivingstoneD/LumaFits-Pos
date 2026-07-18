@@ -2,7 +2,7 @@
 // Initializes the Firebase client SDK used for Authentication (Firestore/Storage
 // reads on the client are intentionally NOT used for sensitive data — all business
 // data goes through the backend REST API so RBAC is enforced server-side).
-const API_BASE_URL = "https://lumafits-pos-api.onrender.com/api";
+const API_BASE_URL = "https://lumafits-pos-api.onrender.com";
 const firebaseConfig = {
   apiKey: "AIzaSyAmUTCsUsP2A6W0mKkQ9TrZeiU3FPXvqvc",
   authDomain: "lumafits-pos.firebaseapp.com",
