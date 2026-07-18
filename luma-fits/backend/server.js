@@ -11,6 +11,12 @@ const { errorHandler, notFound } = require('./middleware/errorHandler');
 
 const app = express();
 
+// Render (and most PaaS hosts) sit behind a reverse proxy that sets X-Forwarded-For.
+// Without this, express-rate-limit throws ERR_ERL_UNEXPECTED_X_FORWARDED_FOR because
+// it can't safely tell whether that header is trustworthy. "1" trusts exactly one hop
+// (Render's own proxy) rather than blindly trusting the whole chain.
+app.set('trust proxy', 1);
+
 // --- Security & core middleware ---
 app.use(helmet());
 app.use(compression());
