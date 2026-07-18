@@ -34,7 +34,7 @@ function toggleTheme() {
 }
 
 // --- Sidebar nav definition, filtered by role ---
-const NAV_ITEMS = [
+var NAV_ITEMS = [
   { href: 'dashboard.html', label: 'Dashboard', roles: ['super_admin', 'manager', 'accountant', 'salesperson'], icon: 'grid' },
   { href: 'sales.html', label: 'Sales / POS', roles: ['super_admin', 'manager', 'salesperson'], icon: 'cart' },
   { href: 'inventory.html', label: 'Inventory', roles: ['super_admin', 'manager', 'salesperson'], icon: 'box' },
@@ -47,7 +47,7 @@ const NAV_ITEMS = [
   { href: 'settings.html', label: 'Settings', roles: ['super_admin'], icon: 'settings' },
 ];
 
-const ICONS = {
+var ICONS = {
   grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
   cart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/></svg>',
   box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>',
@@ -107,7 +107,7 @@ function renderTopbar(user) {
 }
 
 // --- Auth guard: run at top of every protected page ---
-let CURRENT_USER = null;
+var CURRENT_USER = null;
 
 function guardPage(activeHref, callback) {
   initTheme();
