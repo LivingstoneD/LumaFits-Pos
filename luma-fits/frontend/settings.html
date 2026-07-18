@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Settings — Luma Fits</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="app-shell">
+  <div id="sidebarSlot"></div>
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-header">
+        <div>
+          <div class="eyebrow">System</div>
+          <h1>Settings</h1>
+          <p>Manage branches and system-wide configuration.</p>
+        </div>
+      </div>
+
+      <div class="grid" style="grid-template-columns: 1.4fr 1fr; gap:18px; align-items:start;">
+        <div class="card">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
+            <h3 style="font-size:15px;">Branches</h3>
+            <button class="btn btn-gold btn-sm" id="addBranchBtn">+ Add Branch</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Address</th><th>Phone</th><th></th></tr></thead>
+              <tbody id="branchTableBody"><tr><td colspan="4" style="text-align:center; padding:30px; color:var(--text-muted);">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <p style="font-size:12px; color:var(--text-muted); margin-top:14px;">
+            Every branch you add here becomes selectable when creating staff or assigning inventory.
+          </p>
+        </div>
+
+        <div class="card">
+          <h3 style="font-size:15px; margin-bottom:14px;">Transfer Stock Between Branches</h3>
+          <form id="transferForm">
+            <div class="field">
+              <label>Product</label>
+              <select id="tf_productId" required><option value="">Select product…</option></select>
+            </div>
+            <div class="field">
+              <label>Destination Branch</label>
+              <select id="tf_toBranchId" required><option value="">Select branch…</option></select>
+            </div>
+            <div class="field"><label>Quantity</label><input id="tf_quantity" type="number" min="1" required></div>
+            <button type="submit" class="btn btn-outline btn-full">Transfer Stock</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="branchModal" style="display:none;">
+  <div class="modal">
+    <h3 style="margin-bottom:16px;">Add Branch</h3>
+    <form id="branchForm">
+      <div class="field"><label>Branch Name</label><input id="bf_name" required placeholder="e.g. Luma Fits — Port Harcourt"></div>
+      <div class="field"><label>Address</label><input id="bf_address"></div>
+      <div class="field"><label>Phone</label><input id="bf_phone"></div>
+      <div style="display:flex; gap:10px;">
+        <button type="button" class="btn btn-outline btn-full" onclick="closeBranchModal()">Cancel</button>
+        <button type="submit" class="btn btn-gold btn-full" id="branchSubmitBtn">Save Branch</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+var allBranchesSettings = [];
+var allProductsSettings = [];
+
+guardPage('settings.html', async (user) => {
+  if (user.role !== 'super_admin') {
+    document.querySelector('.content').innerHTML = '<div class="card">You do not have access to this page.</div>';
+    return;
+  }
+  await loadBranches();
+  await loadProductsForTransfer();
+});
+
+async function loadBranches() {
+  try {
+    allBranchesSettings = await api.get('/branches');
+    renderBranchTable(allBranchesSettings);
+    const sel = document.getElementById('tf_toBranchId');
+    sel.innerHTML = '<option value="">Select branch…</option>' +
+      allBranchesSettings.map((b) => `<option value="${b.id}">${b.name}</option>`).join('');
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+function renderBranchTable(list) {
+  const body = document.getElementById('branchTableBody');
+  if (!list.length) {
+    body.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:30px; color:var(--text-muted);">No branches yet — add your first one.</td></tr>';
+    return;
+  }
+  body.innerHTML = list.map((b) => `
+    <tr>
+      <td><strong>${b.name}</strong></td>
+      <td style="font-size:12.5px; color:var(--text-muted);">${b.address || '—'}</td>
+      <td style="font-size:12.5px; color:var(--text-muted);">${b.phone || '—'}</td>
+      <td><span class="pill pill-success">Active</span></td>
+    </tr>`).join('');
+}
+
+async function loadProductsForTransfer() {
+  try {
+    allProductsSettings = await api.get('/products');
+    const sel = document.getElementById('tf_productId');
+    sel.innerHTML = '<option value="">Select product…</option>' +
+      allProductsSettings.map((p) => `<option value="${p.id}">${p.name} (${p.quantity} in stock — ${p.sku})</option>`).join('');
+  } catch (err) { /* non-fatal */ }
+}
+
+document.getElementById('addBranchBtn').addEventListener('click', () => {
+  document.getElementById('branchForm').reset();
+  document.getElementById('branchModal').style.display = 'flex';
+});
+function closeBranchModal() { document.getElementById('branchModal').style.display = 'none'; }
+
+document.getElementById('branchForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('branchSubmitBtn');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    await api.post('/branches', {
+      name: document.getElementById('bf_name').value,
+      address: document.getElementById('bf_address').value,
+      phone: document.getElementById('bf_phone').value,
+    });
+    toast('Branch created');
+    closeBranchModal();
+    await loadBranches();
+  } catch (err) { toast(err.message, 'error'); }
+  btn.disabled = false; btn.textContent = 'Save Branch';
+});
+
+document.getElementById('transferForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api.post('/branches/transfer-stock', {
+      productId: document.getElementById('tf_productId').value,
+      toBranchId: document.getElementById('tf_toBranchId').value,
+      quantity: Number(document.getElementById('tf_quantity').value),
+    });
+    toast('Stock transferred');
+    document.getElementById('transferForm').reset();
+    await loadProductsForTransfer();
+  } catch (err) { toast(err.message, 'error'); }
+});
+</script>
+</body>
+</html>

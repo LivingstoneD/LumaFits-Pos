@@ -39,5 +39,5 @@ var api = {
   get: (path, params) => apiRequest(path, { method: 'GET', params }),
   post: (path, body) => apiRequest(path, { method: 'POST', body }),
   patch: (path, body) => apiRequest(path, { method: 'PATCH', body }),
-  delete: (path) => apiRequest(path, { method: 'DELETE' }),
+  remove: (path) => apiRequest(path, { method: 'DELETE' }),
 };
