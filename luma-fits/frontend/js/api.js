@@ -2,7 +2,7 @@
 // Thin wrapper around fetch that attaches the current Firebase ID token
 // and points at the Render backend URL.
 
-var API_BASE_URL = "https://luma-fits-api.onrender.com/api"; // update after backend deploy
+var API_BASE_URL = "https://lumafits-pos-api.onrender.com/api";
 
 async function apiRequest(path, { method = 'GET', body, params } = {}) {
   const user = fbAuth.currentUser;
