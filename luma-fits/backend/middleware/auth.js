@@ -41,6 +41,8 @@ async function authenticate(req, res, next) {
 
     next();
   } catch (err) {
+    // Logged server-side only — never expose internal verification details to the client.
+    console.error('[AUTH VERIFY FAILED]', err.code || err.message);
     return failure(res, 'Invalid or expired session', 401);
   }
 }
