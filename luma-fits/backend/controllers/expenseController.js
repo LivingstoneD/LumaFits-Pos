@@ -33,12 +33,13 @@ const createExpense = asyncHandler(async (req, res) => {
 
 // GET /api/expenses?period=daily|weekly|monthly&branchId=
 const listExpenses = asyncHandler(async (req, res) => {
-  let query = db.collection(COLLECTIONS.EXPENSES).orderBy('date', 'desc');
+  let query = db.collection(COLLECTIONS.EXPENSES);
   const branchId = req.user.role === ROLES.SUPER_ADMIN ? req.query.branchId : req.user.branchId;
   if (branchId) query = query.where('branchId', '==', branchId);
 
   const snap = await query.get();
   let expenses = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  expenses.sort((a, b) => new Date(b.date) - new Date(a.date));
 
   const period = req.query.period;
   if (period) {

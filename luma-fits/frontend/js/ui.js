@@ -37,6 +37,7 @@ function toggleTheme() {
 var NAV_ITEMS = [
   { href: 'dashboard.html', label: 'Dashboard', roles: ['super_admin', 'manager', 'accountant', 'salesperson'], icon: 'grid' },
   { href: 'sales.html', label: 'Sales / POS', roles: ['super_admin', 'manager', 'salesperson'], icon: 'cart' },
+  { href: 'sales-history.html', label: 'Sales History', roles: ['super_admin', 'manager', 'accountant', 'salesperson'], icon: 'receipt' },
   { href: 'inventory.html', label: 'Inventory', roles: ['super_admin', 'manager'], icon: 'box' },
   { href: 'customers.html', label: 'Customers', roles: ['super_admin', 'manager', 'salesperson'], icon: 'users' },
   { href: 'commissions.html', label: 'My Commission', roles: ['salesperson'], icon: 'coin' },
@@ -146,11 +147,21 @@ function guardPage(activeHref, callback) {
         return; // block the rest of the page until password is changed
       }
 
+      updateNotifBadge();
       if (callback) callback(profile);
     } catch (err) {
       toast(err.message, 'error');
     }
   });
+}
+
+async function updateNotifBadge() {
+  try {
+    const list = await api.get('/notifications');
+    const hasUnread = list.some((n) => !n.read);
+    const dot = document.getElementById('notifDot');
+    if (dot) dot.style.display = hasUnread ? 'block' : 'none';
+  } catch (err) { /* non-fatal */ }
 }
 
 function showForcedPasswordChange() {

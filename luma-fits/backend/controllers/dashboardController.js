@@ -95,7 +95,11 @@ const getTrend = asyncHandler(async (req, res) => {
   const since = new Date();
   since.setDate(since.getDate() - days);
 
-  let salesQuery = db.collection(COLLECTIONS.SALES).where('createdAt', '>=', since.toISOString());
+  // A range filter (createdAt >=) combined with an equality filter (branchId) on
+  // a different field needs a composite index. Avoid that by filtering on
+  // branchId only in Firestore (or nothing at all), and applying the date range
+  // in JS afterward — fine at this scale.
+  let salesQuery = db.collection(COLLECTIONS.SALES);
   if (branchId) salesQuery = salesQuery.where('branchId', '==', branchId);
   const salesSnap = await salesQuery.get();
 
@@ -103,6 +107,7 @@ const getTrend = asyncHandler(async (req, res) => {
   salesSnap.docs.forEach((d) => {
     const s = d.data();
     if (s.deliveryStatus === 'cancelled') return;
+    if (new Date(s.createdAt) < since) return;
     const day = s.createdAt.slice(0, 10);
     if (!byDay[day]) byDay[day] = { revenue: 0, profit: 0, count: 0 };
     byDay[day].revenue += s.total;

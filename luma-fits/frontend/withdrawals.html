@@ -42,6 +42,27 @@
         </div>
       </div>
 
+      <div class="card" id="overviewCard" style="margin-bottom:20px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+          <h3 style="font-size:15px;">Salesperson Commission Overview</h3>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input type="date" id="ov_from" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
+            <input type="date" id="ov_to" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
+            <button class="btn btn-outline btn-sm" id="ov_applyBtn">Filter</button>
+            <button class="btn btn-outline btn-sm" id="ov_clearBtn">Clear</button>
+          </div>
+        </div>
+        <p style="font-size:12px; color:var(--text-muted); margin:-8px 0 14px;">
+          Use this to catch anything that shouldn't be possible — e.g. a withdrawal requested for more than a salesperson has actually earned.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Salesperson</th><th>Earned</th><th>Pending Commission</th><th>Withdrawn</th><th>Withdrawal Requests Pending</th><th>Withdrawable Now</th></tr></thead>
+            <tbody id="overviewBody"><tr><td colspan="6" style="text-align:center; padding:24px; color:var(--text-muted);">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="card">
         <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:16px;">
           <select id="statusFilter" style="padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
@@ -75,7 +96,45 @@ guardPage('withdrawals.html', async (user) => {
     document.querySelector('.content').innerHTML = '<div class="card">You do not have access to this page.</div>';
     return;
   }
+  if (user.role !== 'super_admin') {
+    document.getElementById('overviewCard').style.display = 'none';
+  } else {
+    await loadOverview();
+  }
   await loadWithdrawals();
+});
+
+async function loadOverview(from, to) {
+  try {
+    const overview = await api.get('/commissions/overview', { from, to });
+    renderOverview(overview);
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+function renderOverview(list) {
+  const body = document.getElementById('overviewBody');
+  if (!list.length) {
+    body.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:var(--text-muted);">No salespeople found.</td></tr>';
+    return;
+  }
+  body.innerHTML = list.map((o) => `
+    <tr>
+      <td><strong>${o.fullName}</strong></td>
+      <td>${formatCurrency(o.earned)}</td>
+      <td>${formatCurrency(o.pendingCommission)}</td>
+      <td>${formatCurrency(o.withdrawnApproved)}</td>
+      <td>${o.withdrawalsPending > 0 ? `<span class="pill pill-warn">${formatCurrency(o.withdrawalsPending)}</span>` : formatCurrency(0)}</td>
+      <td><strong>${formatCurrency(o.withdrawableBalance)}</strong></td>
+    </tr>`).join('');
+}
+
+document.getElementById('ov_applyBtn').addEventListener('click', () => {
+  loadOverview(document.getElementById('ov_from').value, document.getElementById('ov_to').value);
+});
+document.getElementById('ov_clearBtn').addEventListener('click', () => {
+  document.getElementById('ov_from').value = '';
+  document.getElementById('ov_to').value = '';
+  loadOverview();
 });
 
 async function loadWithdrawals() {

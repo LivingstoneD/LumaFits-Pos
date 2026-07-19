@@ -49,12 +49,15 @@ const getCustomer = asyncHandler(async (req, res) => {
   if (!doc.exists) return failure(res, 'Customer not found', 404);
 
   const salesSnap = await db.collection(COLLECTIONS.SALES)
-    .where('customerId', '==', req.params.id).orderBy('createdAt', 'desc').get();
+    .where('customerId', '==', req.params.id).get();
+  const purchaseHistory = salesSnap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
   return success(res, {
     id: doc.id,
     ...doc.data(),
-    purchaseHistory: salesSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+    purchaseHistory,
   });
 });
 

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sales History — Luma Fits</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<style>
+@media print {
+  body * { visibility: hidden; }
+  #receiptPrintArea, #receiptPrintArea * { visibility: visible; }
+  #receiptPrintArea { position: absolute; top: 0; left: 0; width: 100%; }
+}
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+  <div id="sidebarSlot"></div>
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-header">
+        <div>
+          <div class="eyebrow">Records</div>
+          <h1>Sales History</h1>
+          <p id="historySubtitle">Find a past sale and reprint its receipt.</p>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:20px;">
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <input id="searchReceipt" placeholder="Search by receipt number or salesperson…" style="flex:1; min-width:220px; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); font-size:16px;">
+          <input type="date" id="fromDate" style="padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
+          <input type="date" id="toDate" style="padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
+          <button class="btn btn-outline btn-sm" id="filterBtn">Filter</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Receipt</th><th>Customer</th><th id="spHeader" style="display:none;">Salesperson</th><th>Items</th><th>Total</th><th>Status</th><th></th></tr></thead>
+            <tbody id="historyBody"><tr><td colspan="8" style="text-align:center; padding:30px; color:var(--text-muted);">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="receiptModal" style="display:none;">
+  <div class="modal" style="max-width:380px;">
+    <div id="receiptPrintArea" style="font-size:13px;">
+      <div style="text-align:center; margin-bottom:14px;">
+        <img id="receiptLogo" src="" style="max-height:50px; display:none; margin:0 auto 8px;">
+        <div style="font-family:var(--font-display); font-size:19px;" id="receiptStoreName">Luma Fits</div>
+        <div style="color:var(--text-muted); font-size:11.5px;" id="receiptStoreAddress"></div>
+      </div>
+      <hr class="seam">
+      <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--text-muted); margin-bottom:10px;">
+        <span id="receiptNumber"></span>
+        <span id="receiptDateTime"></span>
+      </div>
+      <div style="font-size:11.5px; margin-bottom:10px;">
+        <div><strong>Customer:</strong> <span id="receiptCustomer">Walk-in customer</span></div>
+        <div><strong>Sold by:</strong> <span id="receiptSalesperson"></span></div>
+      </div>
+      <hr class="seam">
+      <table style="width:100%; font-size:12px; margin:10px 0;"><tbody id="receiptItemsBody"></tbody></table>
+      <hr class="seam">
+      <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Subtotal</span><span id="receiptSubtotal"></span></div>
+      <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Discount</span><span id="receiptDiscount"></span></div>
+      <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Tax</span><span id="receiptTax"></span></div>
+      <div style="display:flex; justify-content:space-between; font-family:var(--font-display); font-size:17px; padding:8px 0;"><span>Total</span><span id="receiptTotal"></span></div>
+      <div style="font-size:11.5px; color:var(--text-muted);">Payment: <span id="receiptPaymentMethod"></span></div>
+      <div style="text-align:center; margin-top:16px; font-size:11px; color:var(--text-muted);">Thank you for shopping with us.</div>
+    </div>
+    <div style="display:flex; gap:10px; margin-top:20px;">
+      <button class="btn btn-outline btn-full" onclick="window.print()">Print</button>
+      <button class="btn btn-gold btn-full" onclick="closeReceiptModal()">Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+var allSales = [];
+var storeSettings = null;
+var isSalesperson = false;
+
+guardPage('sales-history.html', async (user) => {
+  isSalesperson = user.role === 'salesperson';
+  if (isSalesperson) {
+    document.getElementById('historySubtitle').textContent = 'Your sales from the last 30 days — reprint any receipt.';
+  } else {
+    document.getElementById('spHeader').style.display = '';
+    document.getElementById('historySubtitle').textContent = 'Full sales history — search and reprint any receipt.';
+  }
+  try { storeSettings = await api.get('/settings/store'); } catch (err) { storeSettings = null; }
+  await loadHistory();
+});
+
+async function loadHistory() {
+  try {
+    const from = document.getElementById('fromDate').value;
+    const to = document.getElementById('toDate').value;
+    allSales = await api.get('/sales', { from, to });
+    renderTable(allSales);
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+document.getElementById('filterBtn').addEventListener('click', loadHistory);
+document.getElementById('searchReceipt').addEventListener('input', (e) => {
+  const q = e.target.value.toLowerCase();
+  renderTable(allSales.filter((s) =>
+    s.receiptNumber.toLowerCase().includes(q) || s.salespersonName.toLowerCase().includes(q)));
+});
+
+function renderTable(sales) {
+  const body = document.getElementById('historyBody');
+  if (!sales.length) {
+    body.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:30px; color:var(--text-muted);">No sales found${isSalesperson ? ' in the last 30 days' : ''}.</td></tr>`;
+    return;
+  }
+  body.innerHTML = sales.map((s) => `
+    <tr>
+      <td>${formatDate(s.createdAt)}</td>
+      <td style="font-family:var(--font-mono); font-size:11.5px;">${s.receiptNumber}</td>
+      <td>${s.customerId ? 'Registered customer' : 'Walk-in'}</td>
+      <td style="display:${isSalesperson ? 'none' : 'table-cell'};">${s.salespersonName}</td>
+      <td>${s.items.reduce((n, i) => n + i.quantity, 0)}</td>
+      <td>${formatCurrency(s.total)}</td>
+      <td><span class="pill pill-${s.deliveryStatus === 'cancelled' ? 'danger' : 'success'}">${s.deliveryStatus.replace('_', ' ')}</span></td>
+      <td><button class="btn btn-outline btn-sm" onclick='reprintReceipt(${JSON.stringify(s).replace(/'/g, "&apos;")})'>Reprint</button></td>
+    </tr>`).join('');
+}
+
+function reprintReceipt(sale) {
+  if (storeSettings) {
+    document.getElementById('receiptStoreName').textContent = storeSettings.storeName || 'Luma Fits';
+    document.getElementById('receiptStoreAddress').textContent = storeSettings.storeAddress || '';
+    if (storeSettings.logoUrl) {
+      document.getElementById('receiptLogo').src = storeSettings.logoUrl;
+      document.getElementById('receiptLogo').style.display = 'inline-block';
+    }
+  }
+  document.getElementById('receiptNumber').textContent = sale.receiptNumber;
+  document.getElementById('receiptDateTime').textContent = new Date(sale.createdAt).toLocaleString();
+  document.getElementById('receiptCustomer').textContent = sale.customerId ? 'Registered customer' : 'Walk-in customer';
+  document.getElementById('receiptSalesperson').textContent = sale.salespersonName;
+  document.getElementById('receiptItemsBody').innerHTML = sale.items.map((i) => `
+    <tr><td style="padding:3px 0;">${i.name} × ${i.quantity}</td><td style="text-align:right; padding:3px 0;">${formatCurrency(i.lineTotal)}</td></tr>`).join('');
+  document.getElementById('receiptSubtotal').textContent = formatCurrency(sale.subtotal);
+  document.getElementById('receiptDiscount').textContent = formatCurrency(sale.discount);
+  document.getElementById('receiptTax').textContent = formatCurrency(sale.tax);
+  document.getElementById('receiptTotal').textContent = formatCurrency(sale.total);
+  document.getElementById('receiptPaymentMethod').textContent = (sale.payments && sale.payments[0] && sale.payments[0].method) || '—';
+  document.getElementById('receiptModal').style.display = 'flex';
+}
+function closeReceiptModal() { document.getElementById('receiptModal').style.display = 'none'; }
+</script>
+</body>
+</html>

@@ -237,9 +237,14 @@ const updateDeliveryStatus = asyncHandler(async (req, res) => {
   return success(res, null, `Sale marked as ${status}`);
 });
 
-// GET /api/sales?branchId=&from=&to=&salespersonId=
+// GET /api/sales?branchId=&salespersonId=&from=&to=
+// Salespeople always get the last 30 days (enough to reprint a recent receipt).
+// Super_admin/manager/accountant get full history unless they pass from/to.
 const listSales = asyncHandler(async (req, res) => {
-  let query = db.collection(COLLECTIONS.SALES).orderBy('createdAt', 'desc').limit(200);
+  // Equality filters only here (no orderBy/range in the same Firestore query) —
+  // combining those on different fields needs a composite index that doesn't
+  // exist, which is what was causing 500s. Sort and date-filter in JS instead.
+  let query = db.collection(COLLECTIONS.SALES);
 
   const branchId = req.user.role === ROLES.SUPER_ADMIN ? req.query.branchId : req.user.branchId;
   if (branchId) query = query.where('branchId', '==', branchId);
@@ -251,7 +256,24 @@ const listSales = asyncHandler(async (req, res) => {
   }
 
   const snap = await query.get();
-  return success(res, snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  let sales = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  if (req.query.from || req.query.to) {
+    const from = req.query.from ? new Date(req.query.from) : new Date(0);
+    const to = req.query.to ? new Date(req.query.to) : new Date();
+    sales = sales.filter((s) => { const d = new Date(s.createdAt); return d >= from && d <= to; });
+  } else if (req.user.role === ROLES.SALESPERSON) {
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 30);
+    sales = sales.filter((s) => new Date(s.createdAt) >= cutoff);
+  }
+
+  sales.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+  // Everyone else (admin/manager/accountant) gets effectively unlimited history;
+  // still cap at a generous number so a single response can't balloon forever.
+  const cap = req.user.role === ROLES.SALESPERSON ? 500 : 5000;
+  return success(res, sales.slice(0, cap));
 });
 
 const getSale = asyncHandler(async (req, res) => {

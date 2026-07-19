@@ -6,6 +6,7 @@ const ctrl = require('../controllers/commissionController');
 router.use(authenticate);
 
 router.get('/my-summary', requireRole(ROLES.SALESPERSON), ctrl.getMyCommissionSummary);
+router.get('/overview', requireRole(ROLES.SUPER_ADMIN), ctrl.getCommissionsOverview);
 
 router.get('/withdrawals', ctrl.listWithdrawals);
 router.post('/withdrawals', requireRole(ROLES.SALESPERSON), ctrl.requestWithdrawal);

@@ -200,10 +200,12 @@ const adjustStock = asyncHandler(async (req, res) => {
 const getProductHistory = asyncHandler(async (req, res) => {
   const snap = await db.collection(COLLECTIONS.INVENTORY_LOGS)
     .where('productId', '==', req.params.id)
-    .orderBy('createdAt', 'desc')
-    .limit(100)
     .get();
-  return success(res, snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  const logs = snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    .slice(0, 100);
+  return success(res, logs);
 });
 
 // GET /api/products/summary  — stock value, expected profit, margin (dashboard cards)

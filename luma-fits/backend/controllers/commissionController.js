@@ -110,12 +110,66 @@ const reviewWithdrawal = asyncHandler(async (req, res) => {
 
 // GET /api/withdrawals  (admin/accountant: all; salesperson: own)
 const listWithdrawals = asyncHandler(async (req, res) => {
-  let query = db.collection(COLLECTIONS.WITHDRAWALS).orderBy('createdAt', 'desc');
+  let snap;
   if (req.user.role === ROLES.SALESPERSON) {
-    query = query.where('salespersonId', '==', req.user.uid);
+    // Equality filter + orderBy on a different field needs a composite index —
+    // avoid that by fetching unsorted and sorting in JS instead.
+    snap = await db.collection(COLLECTIONS.WITHDRAWALS).where('salespersonId', '==', req.user.uid).get();
+  } else {
+    snap = await db.collection(COLLECTIONS.WITHDRAWALS).orderBy('createdAt', 'desc').get();
   }
-  const snap = await query.get();
-  return success(res, snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  return success(res, list);
 });
 
-module.exports = { getMyCommissionSummary, requestWithdrawal, reviewWithdrawal, listWithdrawals };
+// GET /api/commissions/overview  (super_admin only) — every salesperson's totals,
+// for auditing (e.g. spotting a withdrawal request that shouldn't be possible).
+const getCommissionsOverview = asyncHandler(async (req, res) => {
+  const { branchId, from, to } = req.query;
+
+  let usersQuery = db.collection(COLLECTIONS.USERS).where('role', '==', ROLES.SALESPERSON);
+  if (branchId) usersQuery = usersQuery.where('branchId', '==', branchId);
+  const usersSnap = await usersQuery.get();
+  const salespeople = usersSnap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+
+  const [commSnap, withdrawalsSnap] = await Promise.all([
+    db.collection(COLLECTIONS.COMMISSIONS).get(),
+    db.collection(COLLECTIONS.WITHDRAWALS).get(),
+  ]);
+
+  const inRange = (iso) => {
+    if (!from && !to) return true;
+    const d = new Date(iso);
+    if (from && d < new Date(from)) return false;
+    if (to && d > new Date(to + 'T23:59:59')) return false;
+    return true;
+  };
+
+  const commissions = commSnap.docs.map((d) => d.data()).filter((c) => inRange(c.createdAt));
+  const withdrawals = withdrawalsSnap.docs.map((d) => d.data()).filter((w) => inRange(w.createdAt));
+
+  const overview = salespeople.map((sp) => {
+    const myCommissions = commissions.filter((c) => c.salespersonId === sp.uid);
+    const myWithdrawals = withdrawals.filter((w) => w.salespersonId === sp.uid);
+
+    const earned = myCommissions.filter((c) => c.status === 'earned').reduce((s, c) => s + c.amount, 0);
+    const pendingCommission = myCommissions.filter((c) => c.status === 'pending').reduce((s, c) => s + c.amount, 0);
+    const withdrawnApproved = myWithdrawals.filter((w) => w.status === 'approved').reduce((s, w) => s + w.amount, 0);
+    const withdrawalsPending = myWithdrawals.filter((w) => w.status === 'pending').reduce((s, w) => s + w.amount, 0);
+    const withdrawableBalance = Math.max(0, earned - withdrawnApproved - withdrawalsPending);
+
+    return {
+      uid: sp.uid, fullName: sp.fullName, branchId: sp.branchId,
+      earned, pendingCommission, withdrawnApproved, withdrawalsPending, withdrawableBalance,
+      salesCount: myCommissions.length,
+    };
+  });
+
+  overview.sort((a, b) => b.earned - a.earned);
+  return success(res, overview);
+});
+
+module.exports = {
+  getMyCommissionSummary, requestWithdrawal, reviewWithdrawal, listWithdrawals, getCommissionsOverview,
+};
