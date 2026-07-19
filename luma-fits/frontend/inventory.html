@@ -34,10 +34,10 @@
         <button class="btn btn-gold" id="addProductBtn">+ Add Product</button>
       </div>
 
-      <div class="grid grid-4" style="margin-bottom:20px;">
-        <div class="stat-card"><div class="label">Stock Value</div><div class="value" id="sumStockValue">—</div></div>
-        <div class="stat-card"><div class="label">Expected Profit</div><div class="value" id="sumProfit">—</div></div>
-        <div class="stat-card"><div class="label">Profit Margin</div><div class="value" id="sumMargin">—</div></div>
+      <div class="grid grid-4" style="margin-bottom:20px;" id="invStatCards">
+        <div class="stat-card" id="cardStockValue"><div class="label">Stock Value</div><div class="value" id="sumStockValue">—</div></div>
+        <div class="stat-card" id="cardProfit"><div class="label">Expected Profit</div><div class="value" id="sumProfit">—</div></div>
+        <div class="stat-card" id="cardMargin"><div class="label">Profit Margin</div><div class="value" id="sumMargin">—</div></div>
         <div class="stat-card"><div class="label">Low Stock Items</div><div class="value" id="sumLowStock">—</div></div>
       </div>
 
@@ -54,10 +54,10 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th></th><th>Product</th><th>SKU</th><th>Category</th><th>Colour</th><th>Size</th><th>Qty</th><th>Cost</th><th>Price</th><th></th></tr>
+              <tr><th></th><th>Product</th><th>SKU</th><th>Category</th><th>Colour</th><th>Size</th><th>Qty</th><th>Availability</th><th>Cost</th><th>Price</th><th></th></tr>
             </thead>
             <tbody id="productTableBody">
-              <tr><td colspan="10" style="text-align:center; color:var(--text-muted); padding:30px;">Loading…</td></tr>
+              <tr><td colspan="11" style="text-align:center; color:var(--text-muted); padding:30px;">Loading…</td></tr>
             </tbody>
           </table>
         </div>
@@ -146,10 +146,16 @@ async function loadSummary() {
   try {
     const s = await api.get('/products/summary');
     document.getElementById('summaryLine').textContent = `${s.totalProducts} products · ${s.totalItems} units in stock`;
-    document.getElementById('sumStockValue').textContent = formatCurrency(s.stockValue);
-    document.getElementById('sumProfit').textContent = formatCurrency(s.expectedProfit);
-    document.getElementById('sumMargin').textContent = `${s.profitMarginPercent}%`;
     document.getElementById('sumLowStock').textContent = s.lowStockCount;
+    if (CURRENT_USER.role === 'super_admin') {
+      document.getElementById('sumStockValue').textContent = formatCurrency(s.stockValue);
+      document.getElementById('sumProfit').textContent = formatCurrency(s.expectedProfit);
+      document.getElementById('sumMargin').textContent = `${s.profitMarginPercent}%`;
+    } else {
+      document.getElementById('cardStockValue').style.display = 'none';
+      document.getElementById('cardProfit').style.display = 'none';
+      document.getElementById('cardMargin').style.display = 'none';
+    }
   } catch (err) { toast(err.message, 'error'); }
 }
 
@@ -173,7 +179,7 @@ function populateCategoryFilter(products) {
 function renderTable(products) {
   const body = document.getElementById('productTableBody');
   if (!products.length) {
-    body.innerHTML = '<tr><td colspan="10" style="text-align:center; color:var(--text-muted); padding:30px;">No products found.</td></tr>';
+    body.innerHTML = '<tr><td colspan="11" style="text-align:center; color:var(--text-muted); padding:30px;">No products found.</td></tr>';
     return;
   }
   body.innerHTML = products.map((p) => `
@@ -185,6 +191,7 @@ function renderTable(products) {
       <td>${p.colour || '—'}</td>
       <td>${p.size || '—'}</td>
       <td>${p.quantity <= p.minStockLevel ? `<span class="pill pill-danger">${p.quantity}</span>` : p.quantity}</td>
+      <td>${p.quantity > 0 ? '<span class="pill pill-success">In Store</span>' : '<span class="pill pill-warn">Pre-order</span>'}</td>
       <td>${formatCurrency(p.costPrice)}</td>
       <td>${formatCurrency(p.sellingPrice)}</td>
       <td style="display:flex; gap:6px;">

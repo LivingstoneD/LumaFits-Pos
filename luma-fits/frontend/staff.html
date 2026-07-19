@@ -83,6 +83,30 @@
   </div>
 </div>
 
+<div class="modal-backdrop" id="commissionModal" style="display:none;">
+  <div class="modal">
+    <h3 style="margin-bottom:6px;">Set Commission Rate</h3>
+    <p style="font-size:13px; color:var(--text-muted); margin-bottom:18px;" id="commissionForName"></p>
+    <form id="commissionForm">
+      <div class="field">
+        <label>Commission Type</label>
+        <select id="cm_type" required>
+          <option value="percentage">Percentage of profit per sale</option>
+          <option value="fixed">Fixed amount per item sold</option>
+        </select>
+      </div>
+      <div class="field">
+        <label id="cm_valueLabel">Percentage (%)</label>
+        <input id="cm_value" type="number" min="0" step="0.01" required>
+      </div>
+      <div style="display:flex; gap:10px;">
+        <button type="button" class="btn btn-outline btn-full" onclick="closeCommissionModal()">Cancel</button>
+        <button type="submit" class="btn btn-gold btn-full" id="commissionSubmitBtn">Save Rate</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="js/firebase-config.js"></script>
@@ -136,13 +160,23 @@ function renderTable(list) {
     <tr>
       <td><strong>${u.fullName}</strong></td>
       <td>${u.email}</td>
-      <td><span class="pill pill-gold">${roleLabels[u.role] || u.role}</span></td>
+      <td>
+        <span class="pill pill-gold">${roleLabels[u.role] || u.role}</span>
+        ${u.role === 'salesperson' && u.commissionProfile
+          ? `<div style="font-size:11px; color:var(--text-muted); margin-top:4px;">${u.commissionProfile.type === 'percentage' ? u.commissionProfile.value + '%' : formatCurrency(u.commissionProfile.value) + ' fixed'} per sale</div>`
+          : u.role === 'salesperson' ? `<div style="font-size:11px; color:var(--danger); margin-top:4px;">No rate set</div>` : ''}
+      </td>
       <td>${u.branchId ? branchName(u.branchId) : '—'}</td>
       <td>${u.disabled ? '<span class="pill pill-danger">Disabled</span>' : '<span class="pill pill-success">Active</span>'}</td>
       <td>
-        ${CURRENT_USER.role === 'super_admin' && u.uid !== CURRENT_USER.uid
-          ? `<button class="btn btn-outline btn-sm" onclick="toggleStaff('${u.uid}', ${!u.disabled})">${u.disabled ? 'Enable' : 'Disable'}</button>`
-          : ''}
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          ${u.role === 'salesperson' && CURRENT_USER.role === 'super_admin'
+            ? `<button class="btn btn-outline btn-sm" onclick='openCommissionModal(${JSON.stringify(u.uid)}, ${JSON.stringify(u.fullName)}, ${JSON.stringify(u.commissionProfile || null)})'>Commission</button>`
+            : ''}
+          ${CURRENT_USER.role === 'super_admin' && u.uid !== CURRENT_USER.uid
+            ? `<button class="btn btn-outline btn-sm" onclick="toggleStaff('${u.uid}', ${!u.disabled})">${u.disabled ? 'Enable' : 'Disable'}</button>`
+            : ''}
+        </div>
       </td>
     </tr>`).join('');
 }
@@ -166,6 +200,41 @@ async function toggleStaff(uid, disabled) {
     await loadStaff();
   } catch (err) { toast(err.message, 'error'); }
 }
+
+// --- Commission modal ---
+var commissionTargetUid = null;
+
+function openCommissionModal(uid, name, currentProfile) {
+  commissionTargetUid = uid;
+  document.getElementById('commissionForName').textContent = `Setting the commission rate for ${name}`;
+  document.getElementById('cm_type').value = currentProfile ? currentProfile.type : 'percentage';
+  document.getElementById('cm_value').value = currentProfile ? currentProfile.value : '';
+  updateCommissionValueLabel();
+  document.getElementById('commissionModal').style.display = 'flex';
+}
+function closeCommissionModal() { document.getElementById('commissionModal').style.display = 'none'; }
+
+function updateCommissionValueLabel() {
+  const type = document.getElementById('cm_type').value;
+  document.getElementById('cm_valueLabel').textContent = type === 'percentage' ? 'Percentage (%)' : 'Fixed amount per item';
+}
+document.getElementById('cm_type').addEventListener('change', updateCommissionValueLabel);
+
+document.getElementById('commissionForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('commissionSubmitBtn');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    await api.patch(`/auth/users/${commissionTargetUid}/commission-profile`, {
+      type: document.getElementById('cm_type').value,
+      value: Number(document.getElementById('cm_value').value),
+    });
+    toast('Commission rate saved');
+    closeCommissionModal();
+    await loadStaff();
+  } catch (err) { toast(err.message, 'error'); }
+  btn.disabled = false; btn.textContent = 'Save Rate';
+});
 
 // --- Add staff modal ---
 document.getElementById('addStaffBtn').addEventListener('click', () => {

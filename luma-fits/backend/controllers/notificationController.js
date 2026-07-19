@@ -3,14 +3,25 @@ const { COLLECTIONS } = require('../config/constants');
 const { success } = require('../utils/response');
 const { asyncHandler } = require('../middleware/errorHandler');
 
-// GET /api/notifications — notifications targeted at the caller's role, most recent first
+// GET /api/notifications — merges role-broadcast notifications (targetRoles
+// array-contains this role) with ones aimed specifically at this user
+// (targetUserId == uid), since Firestore can't OR these in one query.
 const listNotifications = asyncHandler(async (req, res) => {
-  const snap = await db.collection(COLLECTIONS.NOTIFICATIONS)
-    .where('targetRoles', 'array-contains', req.user.role)
-    .orderBy('createdAt', 'desc')
-    .limit(50)
-    .get();
-  return success(res, snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  const [byRoleSnap, byUserSnap] = await Promise.all([
+    db.collection(COLLECTIONS.NOTIFICATIONS).where('targetRoles', 'array-contains', req.user.role).get(),
+    db.collection(COLLECTIONS.NOTIFICATIONS).where('targetUserId', '==', req.user.uid).get(),
+  ]);
+
+  const seen = new Set();
+  const combined = [];
+  [...byRoleSnap.docs, ...byUserSnap.docs].forEach((d) => {
+    if (seen.has(d.id)) return;
+    seen.add(d.id);
+    combined.push({ id: d.id, ...d.data() });
+  });
+
+  combined.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  return success(res, combined.slice(0, 50));
 });
 
 const markRead = asyncHandler(async (req, res) => {

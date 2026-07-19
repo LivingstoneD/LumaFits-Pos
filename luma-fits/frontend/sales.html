@@ -10,10 +10,17 @@
 <style>
   .pos-grid { display: grid; grid-template-columns: 1fr 380px; gap: 20px; align-items: start; }
   @media (max-width: 960px) { .pos-grid { grid-template-columns: 1fr; } }
-  .product-pick { border: 1px solid var(--border); border-radius: 10px; padding: 12px; cursor: pointer; background: var(--surface); }
+  .product-pick { border: 1px solid var(--border); border-radius: 10px; padding: 12px; cursor: pointer; background: var(--surface); position: relative; }
   .product-pick:hover { border-color: var(--gold); }
-  .product-pick .name { font-size: 13.5px; font-weight: 600; }
+  .product-pick .name { font-size: 13.5px; font-weight: 600; padding-right: 60px; }
   .product-pick .meta { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+  .avail-badge { position: absolute; top: 10px; right: 10px; font-size: 9.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; padding: 3px 7px; border-radius: 999px; }
+  .avail-badge.in-store { background: rgba(63,125,79,0.14); color: var(--success); }
+  .avail-badge.pre-order { background: rgba(184,135,58,0.16); color: var(--warn); }
+  @media (max-width: 600px) {
+    #productPicker { grid-template-columns: 1fr 1fr !important; }
+    .product-pick { padding: 14px; }
+  }
   .cart-line { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
   .qty-ctrl { display: flex; align-items: center; gap: 8px; }
   .qty-ctrl button { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); }
@@ -201,9 +208,10 @@ function renderPicker(list) {
   if (!list.length) { el.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">No products found.</p>'; return; }
   el.innerHTML = list.map((p) => `
     <div class="product-pick" onclick="addToCart('${p.id}')">
+      <span class="avail-badge ${p.quantity > 0 ? 'in-store' : 'pre-order'}">${p.quantity > 0 ? 'In Store' : 'Pre-order'}</span>
       <div class="name">${p.name}</div>
       <div class="meta">${p.size || ''} ${p.colour || ''} · ${formatCurrency(p.sellingPrice)}</div>
-      <div class="meta">${p.quantity} in stock</div>
+      <div class="meta">${p.quantity > 0 ? `${p.quantity} in stock` : 'Delivered on restock'}</div>
     </div>`).join('');
 }
 

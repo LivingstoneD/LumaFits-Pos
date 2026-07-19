@@ -2,9 +2,15 @@ const { db } = require('../config/firebase');
 const { COLLECTIONS, ROLES } = require('../config/constants');
 const { success, failure } = require('../utils/response');
 const { asyncHandler, logActivity } = require('../middleware/errorHandler');
+const { notifyRoles, notifyUser } = require('../utils/notify');
 
 // Computes a salesperson's real withdrawable balance: earned commissions minus
 // anything already pending or approved as a withdrawal (so it can't be double-spent).
+//
+// NOTE: we deliberately query withdrawals by salespersonId ONLY, then filter by
+// status in JS — combining an equality filter with a `.where(status,'in',[...])`
+// requires a Firestore composite index that isn't created by default, and doing
+// so was causing every request here to throw (surfacing as a 500 error).
 async function computeWithdrawableBalance(salespersonId) {
   const commSnap = await db.collection(COLLECTIONS.COMMISSIONS)
     .where('salespersonId', '==', salespersonId).get();
@@ -17,10 +23,10 @@ async function computeWithdrawableBalance(salespersonId) {
   });
 
   const withdrawalsSnap = await db.collection(COLLECTIONS.WITHDRAWALS)
-    .where('salespersonId', '==', salespersonId)
-    .where('status', 'in', ['pending', 'approved'])
-    .get();
-  const alreadyWithdrawnOrRequested = withdrawalsSnap.docs.reduce((s, d) => s + d.data().amount, 0);
+    .where('salespersonId', '==', salespersonId).get();
+  const alreadyWithdrawnOrRequested = withdrawalsSnap.docs
+    .filter((d) => ['pending', 'approved'].includes(d.data().status))
+    .reduce((s, d) => s + d.data().amount, 0);
 
   const withdrawableBalance = Math.max(0, earned - alreadyWithdrawnOrRequested);
   return { earned, pending, withdrawableBalance };
@@ -65,13 +71,7 @@ const requestWithdrawal = asyncHandler(async (req, res) => {
   };
   const ref = await db.collection(COLLECTIONS.WITHDRAWALS).add(withdrawal);
 
-  await db.collection(COLLECTIONS.NOTIFICATIONS).add({
-    type: 'withdrawal_request',
-    message: `${req.user.fullName} requested a withdrawal of ${amount}`,
-    targetRoles: [ROLES.SUPER_ADMIN, ROLES.ACCOUNTANT],
-    read: false,
-    createdAt: new Date().toISOString(),
-  });
+  await notifyRoles([ROLES.SUPER_ADMIN, ROLES.ACCOUNTANT], 'withdrawal_request', `${req.user.fullName} requested a withdrawal of ${amount}`);
 
   return success(res, { id: ref.id, ...withdrawal }, 'Withdrawal request submitted', 201);
 });
@@ -90,6 +90,15 @@ const reviewWithdrawal = asyncHandler(async (req, res) => {
   await ref.update({
     status, note: note || null, reviewedBy: req.user.uid, reviewedAt: new Date().toISOString(),
   });
+
+  const withdrawalData = doc.data();
+  await notifyUser(
+    withdrawalData.salespersonId,
+    'withdrawal_reviewed',
+    status === 'approved'
+      ? `Your withdrawal request of ${withdrawalData.amount} was approved.`
+      : `Your withdrawal request of ${withdrawalData.amount} was rejected.${note ? ` Reason: ${note}` : ''}`,
+  );
 
   await logActivity({
     userId: req.user.uid, userName: req.user.fullName, action: `WITHDRAWAL_${status.toUpperCase()}`,

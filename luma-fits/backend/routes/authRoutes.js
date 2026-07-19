@@ -13,5 +13,6 @@ router.patch('/clear-password-flag', ctrl.clearPasswordFlag);
 router.get('/users', requireRole(ROLES.SUPER_ADMIN, ROLES.MANAGER), ctrl.listUsers);
 router.post('/create-user', requireRole(ROLES.SUPER_ADMIN), ctrl.createUser);
 router.patch('/users/:uid/disable', requireRole(ROLES.SUPER_ADMIN), ctrl.toggleUserDisabled);
+router.patch('/users/:uid/commission-profile', requireRole(ROLES.SUPER_ADMIN), ctrl.setCommissionProfile);
 
 module.exports = router;

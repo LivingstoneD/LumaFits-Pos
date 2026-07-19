@@ -76,10 +76,10 @@ const getOverview = asyncHandler(async (req, res) => {
   return success(res, {
     sales: { today: today.revenue, week: week.revenue, month: month.revenue, year: year.revenue },
     revenue: year.revenue,
-    grossProfit,
-    netProfit,
-    expenses: totalExpenses,
-    stockValue,
+    grossProfit: req.user.role === ROLES.SUPER_ADMIN ? grossProfit : undefined,
+    netProfit: req.user.role === ROLES.SUPER_ADMIN ? netProfit : undefined,
+    expenses: req.user.role === ROLES.SUPER_ADMIN ? totalExpenses : undefined,
+    stockValue: req.user.role === ROLES.SUPER_ADMIN ? stockValue : undefined,
     lowStockCount: lowStock,
     pendingDeliveries,
     pendingWithdrawals: pendingWithdrawalsSnap.size,
@@ -112,7 +112,7 @@ const getTrend = asyncHandler(async (req, res) => {
 
   const series = Object.entries(byDay)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, v]) => ({ date, ...v }));
+    .map(([date, v]) => (req.user.role === ROLES.SUPER_ADMIN ? { date, ...v } : { date, revenue: v.revenue, count: v.count }));
 
   return success(res, series);
 });

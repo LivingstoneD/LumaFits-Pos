@@ -85,11 +85,16 @@ guardPage('dashboard.html', async (user) => {
 });
 
 function renderStatCards(o, role) {
-  const cards = [
+  const cards = role === 'super_admin' ? [
     { label: "Today's Sales", value: formatCurrency(o.sales.today), icon: ICONS.receipt },
     { label: 'Monthly Sales', value: formatCurrency(o.sales.month), icon: ICONS.chart },
     { label: 'Net Profit', value: formatCurrency(o.netProfit), icon: ICONS.coin },
     { label: 'Stock Value', value: formatCurrency(o.stockValue), icon: ICONS.box },
+  ] : [
+    { label: "Today's Sales", value: formatCurrency(o.sales.today), icon: ICONS.receipt },
+    { label: 'Monthly Sales', value: formatCurrency(o.sales.month), icon: ICONS.chart },
+    { label: 'Low Stock Items', value: o.lowStockCount, icon: ICONS.box },
+    { label: 'Pending Deliveries', value: o.pendingDeliveries, icon: ICONS.send },
   ];
   document.getElementById('statCards').innerHTML = cards.map((c) => `
     <div class="stat-card">
@@ -128,15 +133,16 @@ function renderAttention(o) {
 
 function renderTrendChart(series) {
   const ctx = document.getElementById('trendChart');
+  const hasProfitData = series.some((s) => s.profit !== undefined);
+  const datasets = [
+    { label: 'Revenue', data: series.map((s) => s.revenue), borderColor: '#c9a24b', backgroundColor: 'rgba(201,162,75,0.12)', fill: true, tension: 0.35 },
+  ];
+  if (hasProfitData) {
+    datasets.push({ label: 'Profit', data: series.map((s) => s.profit), borderColor: '#14110f', backgroundColor: 'rgba(20,17,15,0.06)', fill: true, tension: 0.35 });
+  }
   new Chart(ctx, {
     type: 'line',
-    data: {
-      labels: series.map((s) => s.date.slice(5)),
-      datasets: [
-        { label: 'Revenue', data: series.map((s) => s.revenue), borderColor: '#c9a24b', backgroundColor: 'rgba(201,162,75,0.12)', fill: true, tension: 0.35 },
-        { label: 'Profit', data: series.map((s) => s.profit), borderColor: '#14110f', backgroundColor: 'rgba(20,17,15,0.06)', fill: true, tension: 0.35 },
-      ],
-    },
+    data: { labels: series.map((s) => s.date.slice(5)), datasets },
     options: {
       responsive: true,
       maintainAspectRatio: false,

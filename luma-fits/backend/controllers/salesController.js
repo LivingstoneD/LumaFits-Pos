@@ -3,6 +3,7 @@ const { COLLECTIONS, ROLES } = require('../config/constants');
 const { success, failure } = require('../utils/response');
 const { asyncHandler, logActivity } = require('../middleware/errorHandler');
 const { generateReceiptNumber } = require('../utils/idGenerator');
+const { notifyRoles } = require('../utils/notify');
 
 /**
  * Computes commission for a single sale line based on the salesperson's
@@ -172,6 +173,19 @@ const createSale = asyncHandler(async (req, res) => {
     userId: req.user.uid, userName: req.user.fullName, action: 'CREATE_SALE',
     entity: 'sale', entityId: sale.id, branchId: targetBranch, details: { total: sale.total },
   });
+
+  await notifyRoles([ROLES.SUPER_ADMIN, ROLES.MANAGER], 'new_sale', `${req.user.fullName} made a sale of ${sale.total} (${sale.receiptNumber})`);
+
+  for (const item of items) {
+    const productDoc = await db.collection(COLLECTIONS.PRODUCTS).doc(item.productId).get();
+    if (productDoc.exists) {
+      const p = productDoc.data();
+      if (p.quantity <= p.minStockLevel) {
+        await notifyRoles([ROLES.SUPER_ADMIN, ROLES.MANAGER], 'low_stock',
+          p.quantity === 0 ? `${p.name} is now out of stock` : `${p.name} is low on stock (${p.quantity} left)`);
+      }
+    }
+  }
 
   return success(res, sale, 'Sale completed', 201);
 });

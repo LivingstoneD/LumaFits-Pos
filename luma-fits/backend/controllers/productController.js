@@ -3,6 +3,7 @@ const { COLLECTIONS, ROLES } = require('../config/constants');
 const { success, failure } = require('../utils/response');
 const { asyncHandler, logActivity } = require('../middleware/errorHandler');
 const { generateSKU, generateBarcode } = require('../utils/idGenerator');
+const { notifyRoles } = require('../utils/notify');
 
 // POST /api/products  (super_admin, manager)
 const createProduct = asyncHandler(async (req, res) => {
@@ -183,6 +184,15 @@ const adjustStock = asyncHandler(async (req, res) => {
     createdAt: new Date().toISOString(),
   });
 
+  if (type === 'out') {
+    const productDoc = await ref.get();
+    const product = productDoc.data();
+    if (newQty <= product.minStockLevel) {
+      await notifyRoles([ROLES.SUPER_ADMIN, ROLES.MANAGER], 'low_stock',
+        newQty === 0 ? `${product.name} is now out of stock` : `${product.name} is low on stock (${newQty} left)`);
+    }
+  }
+
   return success(res, { quantity: newQty }, 'Stock updated');
 });
 
@@ -216,10 +226,21 @@ const getInventorySummary = asyncHandler(async (req, res) => {
   const expectedProfit = expectedRevenue - stockValue;
   const margin = stockValue > 0 ? ((expectedProfit / expectedRevenue) * 100).toFixed(2) : '0.00';
 
-  return success(res, {
+  const payload = {
     stockValue, expectedRevenue, expectedProfit,
     profitMarginPercent: Number(margin), lowStockCount, totalItems, totalProducts: snap.size,
-  });
+  };
+
+  // Goods worth / profit figures are super_admin-only; everyone else still
+  // gets stock counts (needed to know what's low/out) but not the money view.
+  if (req.user.role !== ROLES.SUPER_ADMIN) {
+    delete payload.stockValue;
+    delete payload.expectedRevenue;
+    delete payload.expectedProfit;
+    delete payload.profitMarginPercent;
+  }
+
+  return success(res, payload);
 });
 
 module.exports = {

@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reports — Luma Fits</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<style>
+  @media print {
+    .sidebar, .topbar, .page-header button, #exportBar, .no-print { display: none !important; }
+    .main { margin-left: 0 !important; }
+    .content { padding: 0 !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+  <div id="sidebarSlot"></div>
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-header">
+        <div>
+          <div class="eyebrow">Insights</div>
+          <h1>Reports</h1>
+          <p>Sales, expenses and performance over any period.</p>
+        </div>
+      </div>
+
+      <div class="card no-print" style="margin-bottom:20px;">
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+          <button class="btn btn-outline btn-sm period-btn" data-period="today">Today</button>
+          <button class="btn btn-outline btn-sm period-btn" data-period="week">This Week</button>
+          <button class="btn btn-gold btn-sm period-btn" data-period="month">This Month</button>
+          <button class="btn btn-outline btn-sm period-btn" data-period="year">This Year</button>
+          <span style="color:var(--text-muted); font-size:12px;">or custom range:</span>
+          <input type="date" id="fromDate" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
+          <span style="color:var(--text-muted);">to</span>
+          <input type="date" id="toDate" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
+          <button class="btn btn-outline btn-sm" id="applyRangeBtn">Apply</button>
+        </div>
+      </div>
+
+      <div class="grid grid-4" id="reportStatCards" style="margin-bottom:20px;"></div>
+
+      <div id="exportBar" class="card no-print" style="margin-bottom:20px; display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn btn-outline btn-sm" id="exportCsvBtn">Export CSV</button>
+        <button class="btn btn-outline btn-sm" id="exportExcelBtn">Export Excel</button>
+        <button class="btn btn-outline btn-sm" id="printBtn">Print / Save PDF</button>
+      </div>
+
+      <div class="grid grid-2" style="margin-bottom:20px;">
+        <div class="card">
+          <h3 style="font-size:14.5px; margin-bottom:14px;">Top Products in Period</h3>
+          <div id="topProductsList"></div>
+        </div>
+        <div class="card">
+          <h3 style="font-size:14.5px; margin-bottom:14px;">Top Salespersons in Period</h3>
+          <div id="topSalespersonsList"></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:20px;">
+        <h3 style="font-size:14.5px; margin-bottom:14px;">Sales in Period</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Receipt</th><th>Salesperson</th><th>Items</th><th>Total</th><th>Status</th></tr></thead>
+            <tbody id="salesReportBody"><tr><td colspan="6" style="text-align:center; padding:24px; color:var(--text-muted);">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" id="expensesReportCard">
+        <h3 style="font-size:14.5px; margin-bottom:14px;">Expenses in Period</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th></tr></thead>
+            <tbody id="expensesReportBody"><tr><td colspan="4" style="text-align:center; padding:24px; color:var(--text-muted);">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+var reportSales = [];
+var reportExpenses = [];
+var isSuperAdmin = false;
+
+guardPage('reports.html', async (user) => {
+  if (!['super_admin', 'manager', 'accountant'].includes(user.role)) {
+    document.querySelector('.content').innerHTML = '<div class="card">You do not have access to this page.</div>';
+    return;
+  }
+  isSuperAdmin = user.role === 'super_admin';
+  if (!isSuperAdmin) document.getElementById('expensesReportCard').style.display = user.role === 'accountant' ? 'block' : 'none';
+  setActivePeriod('month');
+  await runReport(getRangeForPeriod('month'));
+});
+
+document.querySelectorAll('.period-btn').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    setActivePeriod(btn.dataset.period);
+    await runReport(getRangeForPeriod(btn.dataset.period));
+  });
+});
+
+function setActivePeriod(period) {
+  document.querySelectorAll('.period-btn').forEach((b) => {
+    b.classList.toggle('btn-gold', b.dataset.period === period);
+    b.classList.toggle('btn-outline', b.dataset.period !== period);
+  });
+}
+
+function getRangeForPeriod(period) {
+  const to = new Date();
+  const from = new Date();
+  if (period === 'today') from.setHours(0, 0, 0, 0);
+  if (period === 'week') from.setDate(to.getDate() - 7);
+  if (period === 'month') from.setMonth(to.getMonth() - 1);
+  if (period === 'year') from.setFullYear(to.getFullYear() - 1);
+  return { from, to };
+}
+
+document.getElementById('applyRangeBtn').addEventListener('click', async () => {
+  const fromVal = document.getElementById('fromDate').value;
+  const toVal = document.getElementById('toDate').value;
+  if (!fromVal || !toVal) { toast('Please pick both dates', 'error'); return; }
+  document.querySelectorAll('.period-btn').forEach((b) => b.classList.remove('btn-gold'));
+  await runReport({ from: new Date(fromVal), to: new Date(toVal + 'T23:59:59') });
+});
+
+async function runReport(range) {
+  try {
+    const [sales, expensesResult] = await Promise.all([
+      api.get('/sales'),
+      api.get('/expenses'),
+    ]);
+
+    reportSales = sales.filter((s) => {
+      const d = new Date(s.createdAt);
+      return d >= range.from && d <= range.to && s.deliveryStatus !== 'cancelled';
+    });
+    reportExpenses = expensesResult.expenses.filter((e) => {
+      const d = new Date(e.date);
+      return d >= range.from && d <= range.to;
+    });
+
+    renderStatCards();
+    renderSalesTable();
+    renderExpensesTable();
+    renderTopLists();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+function renderStatCards() {
+  const revenue = reportSales.reduce((s, sale) => s + sale.total, 0);
+  const grossProfit = reportSales.reduce((s, sale) => s + sale.grossProfit, 0);
+  const expensesTotal = reportExpenses.reduce((s, e) => s + e.amount, 0);
+  const netProfit = grossProfit - expensesTotal;
+
+  const cards = [
+    { label: 'Revenue', value: formatCurrency(revenue) },
+    { label: 'Sales Count', value: reportSales.length },
+    { label: 'Expenses', value: formatCurrency(expensesTotal) },
+  ];
+  if (isSuperAdmin) {
+    cards.push({ label: 'Net Profit', value: formatCurrency(netProfit) });
+  } else {
+    cards.push({ label: 'Avg. Sale Value', value: formatCurrency(reportSales.length ? revenue / reportSales.length : 0) });
+  }
+
+  document.getElementById('reportStatCards').innerHTML = cards.map((c) => `
+    <div class="stat-card"><div class="label">${c.label}</div><div class="value">${c.value}</div></div>`).join('');
+}
+
+function renderSalesTable() {
+  const body = document.getElementById('salesReportBody');
+  if (!reportSales.length) {
+    body.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:var(--text-muted);">No sales in this period.</td></tr>';
+    return;
+  }
+  body.innerHTML = reportSales.map((s) => `
+    <tr>
+      <td>${formatDate(s.createdAt)}</td>
+      <td style="font-family:var(--font-mono); font-size:11.5px;">${s.receiptNumber}</td>
+      <td>${s.salespersonName}</td>
+      <td>${s.items.reduce((n, i) => n + i.quantity, 0)}</td>
+      <td>${formatCurrency(s.total)}</td>
+      <td><span class="pill pill-${s.deliveryStatus === 'delivered' || s.deliveryStatus === 'picked_up' ? 'success' : 'warn'}">${s.deliveryStatus.replace('_', ' ')}</span></td>
+    </tr>`).join('');
+}
+
+function renderExpensesTable() {
+  const body = document.getElementById('expensesReportBody');
+  if (!body) return;
+  if (!reportExpenses.length) {
+    body.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:24px; color:var(--text-muted);">No expenses in this period.</td></tr>';
+    return;
+  }
+  body.innerHTML = reportExpenses.map((e) => `
+    <tr>
+      <td>${formatDate(e.date)}</td>
+      <td><span class="pill pill-gold">${e.category}</span></td>
+      <td style="color:var(--text-muted); font-size:12px;">${e.description || '—'}</td>
+      <td>${formatCurrency(e.amount)}</td>
+    </tr>`).join('');
+}
+
+function renderTopLists() {
+  const productTotals = {};
+  reportSales.forEach((s) => s.items.forEach((i) => { productTotals[i.name] = (productTotals[i.name] || 0) + i.quantity; }));
+  const topProducts = Object.entries(productTotals).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  document.getElementById('topProductsList').innerHTML = topProducts.length
+    ? topProducts.map(([name, qty]) => `<div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border); font-size:13px;"><span>${name}</span><strong>${qty} sold</strong></div>`).join('')
+    : '<p style="color:var(--text-muted); font-size:13px;">No sales in this period.</p>';
+
+  const spTotals = {};
+  reportSales.forEach((s) => { spTotals[s.salespersonName] = (spTotals[s.salespersonName] || 0) + s.total; });
+  const topSp = Object.entries(spTotals).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  document.getElementById('topSalespersonsList').innerHTML = topSp.length
+    ? topSp.map(([name, total]) => `<div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border); font-size:13px;"><span>${name}</span><strong>${formatCurrency(total)}</strong></div>`).join('')
+    : '<p style="color:var(--text-muted); font-size:13px;">No sales in this period.</p>';
+}
+
+// --- Exports ---
+function buildSalesRows() {
+  return reportSales.map((s) => ({
+    Date: formatDate(s.createdAt),
+    Receipt: s.receiptNumber,
+    Salesperson: s.salespersonName,
+    Items: s.items.reduce((n, i) => n + i.quantity, 0),
+    Total: s.total,
+    Status: s.deliveryStatus,
+  }));
+}
+
+document.getElementById('exportCsvBtn').addEventListener('click', () => {
+  const rows = buildSalesRows();
+  if (!rows.length) { toast('Nothing to export in this period', 'error'); return; }
+  const headers = Object.keys(rows[0]);
+  const csv = [headers.join(','), ...rows.map((r) => headers.map((h) => `"${String(r[h]).replace(/"/g, '""')}"`).join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `luma-fits-sales-report-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+});
+
+document.getElementById('exportExcelBtn').addEventListener('click', () => {
+  const rows = buildSalesRows();
+  if (!rows.length) { toast('Nothing to export in this period', 'error'); return; }
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Sales Report');
+  XLSX.writeFile(wb, `luma-fits-sales-report-${new Date().toISOString().slice(0, 10)}.xlsx`);
+});
+
+document.getElementById('printBtn').addEventListener('click', () => window.print());
+</script>
+</body>
+</html>

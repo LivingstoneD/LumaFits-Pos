@@ -7,7 +7,7 @@ const { issueOtp, verifyOtp } = require('../utils/otp');
 // POST /api/auth/create-user  (super_admin only)
 // Creates a Firebase Auth user + matching Firestore profile in one step.
 const createUser = asyncHandler(async (req, res) => {
-  const { email, password, fullName, role, branchId, phone } = req.body;
+  const { email, password, fullName, role, branchId, phone, commissionProfile } = req.body;
 
   if (!email || !password || !fullName || !role) {
     return failure(res, 'email, password, fullName and role are required', 400);
@@ -129,7 +129,35 @@ const listUsers = asyncHandler(async (req, res) => {
   return success(res, users);
 });
 
+// PATCH /api/auth/users/:uid/commission-profile  (super_admin only)
+const setCommissionProfile = asyncHandler(async (req, res) => {
+  const { uid } = req.params;
+  const { type, value } = req.body;
+  if (!['percentage', 'fixed'].includes(type)) {
+    return failure(res, 'type must be "percentage" or "fixed"', 400);
+  }
+  if (value == null || Number(value) < 0) {
+    return failure(res, 'A valid non-negative value is required', 400);
+  }
+
+  const userDoc = await db.collection(COLLECTIONS.USERS).doc(uid).get();
+  if (!userDoc.exists) return failure(res, 'User not found', 404);
+  if (userDoc.data().role !== ROLES.SALESPERSON) {
+    return failure(res, 'Commission profiles can only be set for salespeople', 400);
+  }
+
+  const commissionProfile = { type, value: Number(value) };
+  await db.collection(COLLECTIONS.USERS).doc(uid).update({ commissionProfile });
+
+  await logActivity({
+    userId: req.user.uid, userName: req.user.fullName, action: 'SET_COMMISSION_PROFILE',
+    entity: 'user', entityId: uid, details: commissionProfile,
+  });
+
+  return success(res, commissionProfile, 'Commission profile updated');
+});
+
 module.exports = {
   createUser, getProfile, updateOwnProfile, toggleUserDisabled, listUsers,
-  requestOtp, clearPasswordFlag,
+  requestOtp, clearPasswordFlag, setCommissionProfile,
 };
