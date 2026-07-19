@@ -3,26 +3,32 @@ const { COLLECTIONS, ROLES } = require('../config/constants');
 const { success, failure } = require('../utils/response');
 const { asyncHandler, logActivity } = require('../middleware/errorHandler');
 
-// GET /api/commissions/my-summary  (salesperson's own dashboard)
-const getMyCommissionSummary = asyncHandler(async (req, res) => {
-  const snap = await db.collection(COLLECTIONS.COMMISSIONS)
-    .where('salespersonId', '==', req.user.uid).get();
+// Computes a salesperson's real withdrawable balance: earned commissions minus
+// anything already pending or approved as a withdrawal (so it can't be double-spent).
+async function computeWithdrawableBalance(salespersonId) {
+  const commSnap = await db.collection(COLLECTIONS.COMMISSIONS)
+    .where('salespersonId', '==', salespersonId).get();
 
   let earned = 0, pending = 0;
-  snap.docs.forEach((d) => {
+  commSnap.docs.forEach((d) => {
     const c = d.data();
     if (c.status === 'earned') earned += c.amount;
     if (c.status === 'pending') pending += c.amount;
   });
 
   const withdrawalsSnap = await db.collection(COLLECTIONS.WITHDRAWALS)
-    .where('salespersonId', '==', req.user.uid)
+    .where('salespersonId', '==', salespersonId)
     .where('status', 'in', ['pending', 'approved'])
     .get();
   const alreadyWithdrawnOrRequested = withdrawalsSnap.docs.reduce((s, d) => s + d.data().amount, 0);
 
   const withdrawableBalance = Math.max(0, earned - alreadyWithdrawnOrRequested);
+  return { earned, pending, withdrawableBalance };
+}
 
+// GET /api/commissions/my-summary  (salesperson's own dashboard)
+const getMyCommissionSummary = asyncHandler(async (req, res) => {
+  const { earned, pending, withdrawableBalance } = await computeWithdrawableBalance(req.user.uid);
   return success(res, { earned, pending, withdrawableBalance });
 });
 
@@ -30,6 +36,15 @@ const getMyCommissionSummary = asyncHandler(async (req, res) => {
 const requestWithdrawal = asyncHandler(async (req, res) => {
   const { amount } = req.body;
   if (!amount || amount <= 0) return failure(res, 'A valid amount is required', 400);
+
+  const { withdrawableBalance } = await computeWithdrawableBalance(req.user.uid);
+
+  if (withdrawableBalance <= 0) {
+    return failure(res, 'You have no withdrawable balance yet — commission must be earned (not pending) before you can request a withdrawal.', 400);
+  }
+  if (amount > withdrawableBalance) {
+    return failure(res, `You can withdraw at most ${withdrawableBalance} right now — that's your current earned, unrequested balance.`, 400);
+  }
 
   const userDoc = await db.collection(COLLECTIONS.USERS).doc(req.user.uid).get();
   const profile = userDoc.data();

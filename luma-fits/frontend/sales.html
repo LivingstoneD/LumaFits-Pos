@@ -71,6 +71,10 @@
               <option value="qr">QR Code Payment</option>
             </select>
           </div>
+          <div id="transferInfoBox" style="display:none; background:var(--bg); border:1px dashed var(--gold); border-radius:8px; padding:12px; margin-bottom:16px; font-size:12.5px;">
+            <strong>Pay to:</strong>
+            <div id="transferInfoContent" style="margin-top:4px; color:var(--text-muted);">Loading account details…</div>
+          </div>
 
           <div style="display:flex; justify-content:space-between; font-size:14px; padding:10px 0;">
             <span>Subtotal</span><strong id="subtotalDisplay">₦0</strong>
@@ -95,19 +99,48 @@
 </div>
 
 <div class="modal-backdrop" id="receiptModal" style="display:none;">
-  <div class="modal">
-    <div style="text-align:center;">
-      <div style="font-size:36px;">✓</div>
-      <h3>Sale Complete</h3>
-      <p style="color:var(--text-muted); font-size:13px; margin-bottom:6px;" id="receiptNumber"></p>
-      <p style="font-family:var(--font-display); font-size:24px; margin-bottom:20px;" id="receiptTotal"></p>
-      <div style="display:flex; gap:10px;">
-        <button class="btn btn-outline btn-full" onclick="window.print()">Print</button>
-        <button class="btn btn-gold btn-full" onclick="closeReceiptModal()">New Sale</button>
+  <div class="modal" style="max-width:380px;">
+    <div id="receiptPrintArea" style="font-size:13px;">
+      <div style="text-align:center; margin-bottom:14px;">
+        <img id="receiptLogo" src="" style="max-height:50px; display:none; margin:0 auto 8px;">
+        <div style="font-family:var(--font-display); font-size:19px;" id="receiptStoreName">Luma Fits</div>
+        <div style="color:var(--text-muted); font-size:11.5px;" id="receiptStoreAddress"></div>
       </div>
+      <hr class="seam">
+      <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--text-muted); margin-bottom:10px;">
+        <span id="receiptNumber"></span>
+        <span id="receiptDateTime"></span>
+      </div>
+      <div style="font-size:11.5px; margin-bottom:10px;">
+        <div><strong>Customer:</strong> <span id="receiptCustomer">Walk-in customer</span></div>
+        <div><strong>Sold by:</strong> <span id="receiptSalesperson"></span></div>
+      </div>
+      <hr class="seam">
+      <table style="width:100%; font-size:12px; margin:10px 0;">
+        <tbody id="receiptItemsBody"></tbody>
+      </table>
+      <hr class="seam">
+      <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Subtotal</span><span id="receiptSubtotal"></span></div>
+      <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Discount</span><span id="receiptDiscount"></span></div>
+      <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Tax</span><span id="receiptTax"></span></div>
+      <div style="display:flex; justify-content:space-between; font-family:var(--font-display); font-size:17px; padding:8px 0;"><span>Total</span><span id="receiptTotal"></span></div>
+      <div style="font-size:11.5px; color:var(--text-muted);">Payment: <span id="receiptPaymentMethod"></span></div>
+      <div style="text-align:center; margin-top:16px; font-size:11px; color:var(--text-muted);">Thank you for shopping with us.</div>
+    </div>
+    <div style="display:flex; gap:10px; margin-top:20px;">
+      <button class="btn btn-outline btn-full" onclick="printReceipt()">Print</button>
+      <button class="btn btn-gold btn-full" onclick="closeReceiptModal()">New Sale</button>
     </div>
   </div>
 </div>
+
+<style>
+@media print {
+  body * { visibility: hidden; }
+  #receiptPrintArea, #receiptPrintArea * { visibility: visible; }
+  #receiptPrintArea { position: absolute; top: 0; left: 0; width: 100%; }
+}
+</style>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -116,12 +149,35 @@
 <script src="js/api.js"></script>
 <script src="js/ui.js"></script>
 <script>
-let products = [];
-let cart = []; // { productId, name, sellingPrice, quantity, maxQuantity }
+var products = [];
+var cart = []; // { productId, name, sellingPrice, quantity, maxQuantity }
+var storeSettings = null;
 
 guardPage('sales.html', async () => {
   await loadProducts();
   await loadCustomers();
+  await loadStoreSettings();
+});
+
+async function loadStoreSettings() {
+  try {
+    storeSettings = await api.get('/settings/store');
+  } catch (err) { storeSettings = null; }
+}
+
+document.getElementById('paymentMethod').addEventListener('change', (e) => {
+  const box = document.getElementById('transferInfoBox');
+  if (e.target.value === 'transfer') {
+    box.style.display = 'block';
+    const content = document.getElementById('transferInfoContent');
+    if (storeSettings && storeSettings.accountNumber) {
+      content.innerHTML = `${storeSettings.bankName || ''}<br>${storeSettings.accountNumber} — ${storeSettings.accountName || ''}`;
+    } else {
+      content.textContent = 'No store account has been set up yet. Ask your admin to add one in Settings.';
+    }
+  } else {
+    box.style.display = 'none';
+  }
 });
 
 async function loadProducts() {
@@ -222,16 +278,20 @@ document.getElementById('checkoutBtn').addEventListener('click', async () => {
   const btn = document.getElementById('checkoutBtn');
   btn.disabled = true; btn.textContent = 'Processing…';
 
+  const customerSelect = document.getElementById('customerSelect');
+  const customerLabel = customerSelect.options[customerSelect.selectedIndex].text;
+  const paymentMethodLabel = document.getElementById('paymentMethod').options[document.getElementById('paymentMethod').selectedIndex].text;
+
   try {
     const sale = await api.post('/sales', {
       items: cart.map((l) => ({ productId: l.productId, quantity: l.quantity })),
-      customerId: document.getElementById('customerSelect').value || undefined,
+      customerId: customerSelect.value || undefined,
       discount, tax,
       deliveryStatus: document.getElementById('deliveryStatus').value,
       payments: [{ method: document.getElementById('paymentMethod').value, amount: total }],
     });
-    document.getElementById('receiptNumber').textContent = sale.receiptNumber;
-    document.getElementById('receiptTotal').textContent = formatCurrency(sale.total);
+
+    populateReceipt(sale, customerLabel, paymentMethodLabel);
     document.getElementById('receiptModal').style.display = 'flex';
     cart = [];
     renderCart();
@@ -242,10 +302,36 @@ document.getElementById('checkoutBtn').addEventListener('click', async () => {
   btn.disabled = false; btn.textContent = 'Complete Sale';
 });
 
+function populateReceipt(sale, customerLabel, paymentMethodLabel) {
+  if (storeSettings) {
+    document.getElementById('receiptStoreName').textContent = storeSettings.storeName || 'Luma Fits';
+    document.getElementById('receiptStoreAddress').textContent = storeSettings.storeAddress || '';
+    if (storeSettings.logoUrl) {
+      document.getElementById('receiptLogo').src = storeSettings.logoUrl;
+      document.getElementById('receiptLogo').style.display = 'inline-block';
+    }
+  }
+  document.getElementById('receiptNumber').textContent = sale.receiptNumber;
+  document.getElementById('receiptDateTime').textContent = new Date(sale.createdAt).toLocaleString();
+  document.getElementById('receiptCustomer').textContent = customerLabel;
+  document.getElementById('receiptSalesperson').textContent = sale.salespersonName;
+  document.getElementById('receiptItemsBody').innerHTML = sale.items.map((i) => `
+    <tr>
+      <td style="padding:3px 0;">${i.name} × ${i.quantity}</td>
+      <td style="text-align:right; padding:3px 0;">${formatCurrency(i.lineTotal)}</td>
+    </tr>`).join('');
+  document.getElementById('receiptSubtotal').textContent = formatCurrency(sale.subtotal);
+  document.getElementById('receiptDiscount').textContent = formatCurrency(sale.discount);
+  document.getElementById('receiptTax').textContent = formatCurrency(sale.tax);
+  document.getElementById('receiptTotal').textContent = formatCurrency(sale.total);
+  document.getElementById('receiptPaymentMethod').textContent = paymentMethodLabel;
+}
+
+function printReceipt() { window.print(); }
 function closeReceiptModal() { document.getElementById('receiptModal').style.display = 'none'; }
 
 // --- Barcode scanner ---
-let html5QrCode;
+var html5QrCode;
 document.getElementById('scanBtnPos').addEventListener('click', () => {
   document.getElementById('scanModal').style.display = 'flex';
   html5QrCode = new Html5Qrcode('reader');

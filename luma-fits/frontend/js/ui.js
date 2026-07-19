@@ -37,14 +37,14 @@ function toggleTheme() {
 var NAV_ITEMS = [
   { href: 'dashboard.html', label: 'Dashboard', roles: ['super_admin', 'manager', 'accountant', 'salesperson'], icon: 'grid' },
   { href: 'sales.html', label: 'Sales / POS', roles: ['super_admin', 'manager', 'salesperson'], icon: 'cart' },
-  { href: 'inventory.html', label: 'Inventory', roles: ['super_admin', 'manager', 'salesperson'], icon: 'box' },
+  { href: 'inventory.html', label: 'Inventory', roles: ['super_admin', 'manager'], icon: 'box' },
   { href: 'customers.html', label: 'Customers', roles: ['super_admin', 'manager', 'salesperson'], icon: 'users' },
   { href: 'commissions.html', label: 'My Commission', roles: ['salesperson'], icon: 'coin' },
   { href: 'withdrawals.html', label: 'Withdrawals', roles: ['super_admin', 'accountant'], icon: 'send' },
   { href: 'expenses.html', label: 'Expenses', roles: ['super_admin', 'manager', 'accountant'], icon: 'receipt' },
   { href: 'reports.html', label: 'Reports', roles: ['super_admin', 'manager', 'accountant'], icon: 'chart' },
   { href: 'staff.html', label: 'Staff', roles: ['super_admin', 'manager'], icon: 'badge' },
-  { href: 'settings.html', label: 'Settings', roles: ['super_admin'], icon: 'settings' },
+  { href: 'settings.html', label: 'Settings', roles: ['super_admin', 'accountant'], icon: 'settings' },
 ];
 
 var ICONS = {
@@ -68,8 +68,14 @@ function renderSidebar(activeHref, role) {
     </a>`).join('');
 
   return `
+    <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
     <aside class="sidebar" id="sidebar">
-      <div class="brand"><span class="dot">◆</span> Luma Fits<small>Boutique OS</small></div>
+      <div class="brand">
+        <div class="brand-text"><span class="dot">◆</span> Luma Fits<small>Boutique OS</small></div>
+        <button class="sidebar-close" onclick="closeSidebar()" aria-label="Close menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
       <div class="nav-group">${grouped}</div>
       <div class="sidebar-footer">
         <hr class="seam" style="margin:0 0 14px;">
@@ -81,11 +87,24 @@ function renderSidebar(activeHref, role) {
     </aside>`;
 }
 
+function openSidebar() {
+  document.getElementById('sidebar').classList.add('open');
+  document.getElementById('sidebarOverlay').classList.add('open');
+}
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebarOverlay').classList.remove('open');
+}
+function toggleSidebar() {
+  const isOpen = document.getElementById('sidebar').classList.contains('open');
+  if (isOpen) closeSidebar(); else openSidebar();
+}
+
 function renderTopbar(user) {
   return `
     <header class="topbar">
       <div style="display:flex; align-items:center; gap:14px;">
-        <button class="icon-btn mobile-toggle" onclick="document.getElementById('sidebar').classList.toggle('open')">
+        <button class="icon-btn mobile-toggle" onclick="toggleSidebar()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
         </button>
         <div class="search">
@@ -121,9 +140,60 @@ function guardPage(activeHref, callback) {
       CURRENT_USER = profile;
       document.getElementById('sidebarSlot').innerHTML = renderSidebar(activeHref, profile.role);
       document.getElementById('topbarSlot').innerHTML = renderTopbar(profile);
+
+      if (profile.mustChangePassword) {
+        showForcedPasswordChange();
+        return; // block the rest of the page until password is changed
+      }
+
       if (callback) callback(profile);
     } catch (err) {
       toast(err.message, 'error');
+    }
+  });
+}
+
+function showForcedPasswordChange() {
+  const el = document.createElement('div');
+  el.className = 'modal-backdrop';
+  el.style.zIndex = '500';
+  el.innerHTML = `
+    <div class="modal">
+      <h3 style="margin-bottom:6px;">Set a new password</h3>
+      <p style="font-size:13px; color:var(--text-muted); margin-bottom:18px;">
+        You're signing in with a temporary password. Please set your own before continuing.
+      </p>
+      <div id="fpcAlert"></div>
+      <form id="forcedPasswordForm">
+        <div class="field"><label>New password</label><input type="password" id="fpc_new" minlength="6" required></div>
+        <div class="field"><label>Confirm new password</label><input type="password" id="fpc_confirm" minlength="6" required></div>
+        <button type="submit" class="btn btn-gold btn-full" id="fpcSubmitBtn">Set Password &amp; Continue</button>
+      </form>
+    </div>`;
+  document.body.appendChild(el);
+
+  document.getElementById('forcedPasswordForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const newPass = document.getElementById('fpc_new').value;
+    const confirmPass = document.getElementById('fpc_confirm').value;
+    const alertBox = document.getElementById('fpcAlert');
+    alertBox.innerHTML = '';
+
+    if (newPass !== confirmPass) {
+      alertBox.innerHTML = `<div style="color:var(--danger); font-size:12.5px; margin-bottom:12px;">Passwords do not match.</div>`;
+      return;
+    }
+    const btn = document.getElementById('fpcSubmitBtn');
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+      await fbAuth.currentUser.updatePassword(newPass);
+      await api.patch('/auth/clear-password-flag');
+      el.remove();
+      toast('Password updated');
+      window.location.reload();
+    } catch (err) {
+      alertBox.innerHTML = `<div style="color:var(--danger); font-size:12.5px; margin-bottom:12px;">${err.message.includes('recent') ? 'For security, please log out and log back in, then try again.' : err.message}</div>`;
+      btn.disabled = false; btn.textContent = 'Set Password & Continue';
     }
   });
 }

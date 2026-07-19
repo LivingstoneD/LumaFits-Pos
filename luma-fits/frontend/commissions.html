@@ -33,17 +33,26 @@
       <div class="grid grid-2">
         <div class="card">
           <h3 style="font-size:15px; margin-bottom:14px;">Request Withdrawal</h3>
+          <div id="withdrawBlockedMsg" style="display:none; font-size:12.5px; color:var(--text-muted); background:var(--bg); border-radius:8px; padding:10px 12px; margin-bottom:14px;">
+            You have no withdrawable balance right now. Commission becomes withdrawable once it's <strong>earned</strong> (not pending delivery) and hasn't already been requested.
+          </div>
           <form id="withdrawForm">
             <div class="field"><label>Amount</label><input id="wd_amount" type="number" min="1" required></div>
-            <button type="submit" class="btn btn-gold btn-full">Submit Request</button>
+            <button type="submit" class="btn btn-gold btn-full" id="withdrawSubmitBtn">Submit Request</button>
           </form>
           <hr class="seam">
           <h3 style="font-size:15px; margin-bottom:14px;">Bank Details</h3>
+          <p style="font-size:12px; color:var(--text-muted); margin:-6px 0 14px;">For your security, changing bank details requires a one-time code sent to your email.</p>
           <form id="bankForm">
             <div class="field"><label>Bank Name</label><input id="bf_bankName"></div>
             <div class="field"><label>Account Number</label><input id="bf_accountNumber"></div>
             <div class="field"><label>Account Name</label><input id="bf_accountName"></div>
-            <button type="submit" class="btn btn-outline btn-full">Update Bank Details</button>
+            <div class="field" id="otpField" style="display:none;">
+              <label>Verification Code (sent to your email)</label>
+              <input id="bf_otp" placeholder="6-digit code" maxlength="6">
+            </div>
+            <button type="button" class="btn btn-outline btn-full" id="sendOtpBtn">Send Verification Code</button>
+            <button type="submit" class="btn btn-gold btn-full" id="bankSubmitBtn" style="display:none; margin-top:10px;">Confirm &amp; Update Bank Details</button>
           </form>
         </div>
 
@@ -62,7 +71,9 @@
 <script src="js/api.js"></script>
 <script src="js/ui.js"></script>
 <script>
-let profile;
+var profile;
+var currentWithdrawableBalance = 0;
+
 guardPage('commissions.html', async (user) => {
   profile = user;
   document.getElementById('bf_bankName').value = user.bankName || '';
@@ -75,9 +86,21 @@ guardPage('commissions.html', async (user) => {
 async function loadSummary() {
   try {
     const s = await api.get('/commissions/my-summary');
+    currentWithdrawableBalance = s.withdrawableBalance;
     document.getElementById('earnedVal').textContent = formatCurrency(s.earned);
     document.getElementById('pendingVal').textContent = formatCurrency(s.pending);
     document.getElementById('withdrawableVal').textContent = formatCurrency(s.withdrawableBalance);
+
+    const blockedMsg = document.getElementById('withdrawBlockedMsg');
+    const form = document.getElementById('withdrawForm');
+    if (s.withdrawableBalance <= 0) {
+      blockedMsg.style.display = 'block';
+      form.style.display = 'none';
+    } else {
+      blockedMsg.style.display = 'none';
+      form.style.display = 'block';
+      document.getElementById('wd_amount').max = s.withdrawableBalance;
+    }
   } catch (err) { toast(err.message, 'error'); }
 }
 
@@ -97,8 +120,13 @@ async function loadHistory() {
 
 document.getElementById('withdrawForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const amount = Number(document.getElementById('wd_amount').value);
+  if (amount > currentWithdrawableBalance) {
+    toast(`You can request at most ${formatCurrency(currentWithdrawableBalance)}`, 'error');
+    return;
+  }
   try {
-    await api.post('/commissions/withdrawals', { amount: Number(document.getElementById('wd_amount').value) });
+    await api.post('/commissions/withdrawals', { amount });
     toast('Withdrawal request submitted');
     document.getElementById('withdrawForm').reset();
     await loadSummary();
@@ -106,16 +134,42 @@ document.getElementById('withdrawForm').addEventListener('submit', async (e) => 
   } catch (err) { toast(err.message, 'error'); }
 });
 
+document.getElementById('sendOtpBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('sendOtpBtn');
+  btn.disabled = true; btn.textContent = 'Sending…';
+  try {
+    await api.post('/auth/request-otp', { purpose: 'bank_update' });
+    toast('Verification code sent to your email');
+    document.getElementById('otpField').style.display = 'block';
+    document.getElementById('bankSubmitBtn').style.display = 'block';
+    btn.textContent = 'Resend Code';
+  } catch (err) {
+    toast(err.message, 'error');
+    btn.textContent = 'Send Verification Code';
+  }
+  btn.disabled = false;
+});
+
 document.getElementById('bankForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const otp = document.getElementById('bf_otp').value.trim();
+  if (!otp) { toast('Please enter the verification code sent to your email', 'error'); return; }
+  const btn = document.getElementById('bankSubmitBtn');
+  btn.disabled = true; btn.textContent = 'Updating…';
   try {
     await api.patch('/auth/me', {
       bankName: document.getElementById('bf_bankName').value,
       accountNumber: document.getElementById('bf_accountNumber').value,
       accountName: document.getElementById('bf_accountName').value,
+      otp,
     });
     toast('Bank details updated');
+    document.getElementById('otpField').style.display = 'none';
+    document.getElementById('bankSubmitBtn').style.display = 'none';
+    document.getElementById('bf_otp').value = '';
+    document.getElementById('sendOtpBtn').textContent = 'Send Verification Code';
   } catch (err) { toast(err.message, 'error'); }
+  btn.disabled = false; btn.textContent = 'Confirm & Update Bank Details';
 });
 </script>
 </body>

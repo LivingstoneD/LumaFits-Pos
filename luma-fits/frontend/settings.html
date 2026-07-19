@@ -25,7 +25,7 @@
       </div>
 
       <div class="grid" style="grid-template-columns: 1.4fr 1fr; gap:18px; align-items:start;">
-        <div class="card">
+        <div class="card" id="branchesCard">
           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
             <h3 style="font-size:15px;">Branches</h3>
             <button class="btn btn-gold btn-sm" id="addBranchBtn">+ Add Branch</button>
@@ -41,20 +41,37 @@
           </p>
         </div>
 
-        <div class="card">
-          <h3 style="font-size:15px; margin-bottom:14px;">Transfer Stock Between Branches</h3>
-          <form id="transferForm">
-            <div class="field">
-              <label>Product</label>
-              <select id="tf_productId" required><option value="">Select product…</option></select>
-            </div>
-            <div class="field">
-              <label>Destination Branch</label>
-              <select id="tf_toBranchId" required><option value="">Select branch…</option></select>
-            </div>
-            <div class="field"><label>Quantity</label><input id="tf_quantity" type="number" min="1" required></div>
-            <button type="submit" class="btn btn-outline btn-full">Transfer Stock</button>
-          </form>
+        <div>
+          <div class="card" style="margin-bottom:18px;">
+            <h3 style="font-size:15px; margin-bottom:14px;">Store Details &amp; Payment Account</h3>
+            <p style="font-size:12px; color:var(--text-muted); margin:-6px 0 14px;">Shown on receipts and to staff when a customer pays by transfer.</p>
+            <form id="storeForm">
+              <div class="field"><label>Store Name</label><input id="sf_storeName"></div>
+              <div class="field"><label>Store Address</label><input id="sf_storeAddress"></div>
+              <div class="field"><label>Logo</label><input id="sf_logo" type="file" accept="image/*"></div>
+              <hr class="seam">
+              <div class="field"><label>Bank Name</label><input id="sf_bankName"></div>
+              <div class="field"><label>Account Number</label><input id="sf_accountNumber"></div>
+              <div class="field"><label>Account Name</label><input id="sf_accountName"></div>
+              <button type="submit" class="btn btn-gold btn-full" id="storeSubmitBtn">Save Store Details</button>
+            </form>
+          </div>
+
+          <div class="card" id="transferCard">
+            <h3 style="font-size:15px; margin-bottom:14px;">Transfer Stock Between Branches</h3>
+            <form id="transferForm">
+              <div class="field">
+                <label>Product</label>
+                <select id="tf_productId" required><option value="">Select product…</option></select>
+              </div>
+              <div class="field">
+                <label>Destination Branch</label>
+                <select id="tf_toBranchId" required><option value="">Select branch…</option></select>
+              </div>
+              <div class="field"><label>Quantity</label><input id="tf_quantity" type="number" min="1" required></div>
+              <button type="submit" class="btn btn-outline btn-full">Transfer Stock</button>
+            </form>
+          </div>
         </div>
       </div>
     </div>
@@ -78,20 +95,63 @@
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script src="js/firebase-config.js"></script>
 <script src="js/api.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/storage.js"></script>
 <script>
 var allBranchesSettings = [];
 var allProductsSettings = [];
 
 guardPage('settings.html', async (user) => {
-  if (user.role !== 'super_admin') {
+  if (!['super_admin', 'accountant'].includes(user.role)) {
     document.querySelector('.content').innerHTML = '<div class="card">You do not have access to this page.</div>';
     return;
   }
-  await loadBranches();
-  await loadProductsForTransfer();
+  if (user.role === 'accountant') {
+    document.getElementById('branchesCard').style.display = 'none';
+    document.getElementById('transferCard').style.display = 'none';
+  } else {
+    await loadBranches();
+    await loadProductsForTransfer();
+  }
+  await loadStoreSettings();
+});
+
+async function loadStoreSettings() {
+  try {
+    const s = await api.get('/settings/store');
+    document.getElementById('sf_storeName').value = s.storeName || '';
+    document.getElementById('sf_storeAddress').value = s.storeAddress || '';
+    document.getElementById('sf_bankName').value = s.bankName || '';
+    document.getElementById('sf_accountNumber').value = s.accountNumber || '';
+    document.getElementById('sf_accountName').value = s.accountName || '';
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+document.getElementById('storeForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('storeSubmitBtn');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    let logoUrl;
+    const logoFile = document.getElementById('sf_logo').files[0];
+    if (logoFile) {
+      btn.textContent = 'Uploading logo…';
+      logoUrl = await uploadImage(logoFile, 'store');
+    }
+    await api.patch('/settings/store', {
+      storeName: document.getElementById('sf_storeName').value,
+      storeAddress: document.getElementById('sf_storeAddress').value,
+      bankName: document.getElementById('sf_bankName').value,
+      accountNumber: document.getElementById('sf_accountNumber').value,
+      accountName: document.getElementById('sf_accountName').value,
+      ...(logoUrl ? { logoUrl } : {}),
+    });
+    toast('Store details saved');
+  } catch (err) { toast(err.message, 'error'); }
+  btn.disabled = false; btn.textContent = 'Save Store Details';
 });
 
 async function loadBranches() {

@@ -52,13 +52,17 @@ app.use('/api/commissions', require('./routes/commissionRoutes'));
 app.use('/api/dashboard', require('./routes/dashboardRoutes'));
 app.use('/api/branches', require('./routes/branchRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));
+app.use('/api/settings', require('./routes/settingsRoutes'));
 
 app.use(notFound);
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
-  console.log(`Luma Fits API listening on port ${PORT}`);
+  console.log('==================================================');
+  console.log('LUMA FITS API BOOT MARKER: build-2026-07-19-authdebug');
+  console.log(`Listening on port ${PORT}`);
+  console.log('==================================================');
 });
 
 module.exports = app;

@@ -2,6 +2,7 @@ const { auth, db } = require('../config/firebase');
 const { COLLECTIONS, ROLES } = require('../config/constants');
 const { success, failure } = require('../utils/response');
 const { asyncHandler, logActivity } = require('../middleware/errorHandler');
+const { issueOtp, verifyOtp } = require('../utils/otp');
 
 // POST /api/auth/create-user  (super_admin only)
 // Creates a Firebase Auth user + matching Firestore profile in one step.
@@ -27,6 +28,7 @@ const createUser = asyncHandler(async (req, res) => {
     role,
     branchId: role === ROLES.SUPER_ADMIN ? null : branchId,
     disabled: false,
+    mustChangePassword: true,
     bankName: null,
     accountNumber: null,
     accountName: null,
@@ -55,8 +57,17 @@ const getProfile = asyncHandler(async (req, res) => {
   return success(res, { uid: doc.id, ...doc.data() });
 });
 
-// PATCH /api/auth/me  — salesperson updating own bank details, everyone updating own phone etc.
+// PATCH /api/auth/me  — phone can update freely; bank fields require a verified OTP.
 const updateOwnProfile = asyncHandler(async (req, res) => {
+  const bankFields = ['bankName', 'accountNumber', 'accountName'];
+  const isBankUpdate = bankFields.some((f) => req.body[f] !== undefined);
+
+  if (isBankUpdate) {
+    const { otp } = req.body;
+    if (!otp) return failure(res, 'A verification code is required to update bank details', 400);
+    await verifyOtp(req.user.uid, 'bank_update', otp);
+  }
+
   const allowedFields = ['phone', 'bankName', 'accountNumber', 'accountName'];
   const updates = {};
   for (const field of allowedFields) {
@@ -67,7 +78,28 @@ const updateOwnProfile = asyncHandler(async (req, res) => {
   }
   updates.updatedAt = new Date().toISOString();
   await db.collection(COLLECTIONS.USERS).doc(req.user.uid).update(updates);
+
+  if (isBankUpdate) {
+    await logActivity({
+      userId: req.user.uid, userName: req.user.fullName, action: 'UPDATE_BANK_DETAILS', entity: 'user', entityId: req.user.uid,
+    });
+  }
+
   return success(res, updates, 'Profile updated');
+});
+
+// POST /api/auth/request-otp  { purpose: 'bank_update' }
+const requestOtp = asyncHandler(async (req, res) => {
+  const { purpose } = req.body;
+  if (!['bank_update'].includes(purpose)) return failure(res, 'Invalid OTP purpose', 400);
+  await issueOtp(req.user.uid, req.user.email, purpose);
+  return success(res, null, `A verification code has been sent to ${req.user.email}`);
+});
+
+// PATCH /api/auth/clear-password-flag  — called after a forced first-login password change
+const clearPasswordFlag = asyncHandler(async (req, res) => {
+  await db.collection(COLLECTIONS.USERS).doc(req.user.uid).update({ mustChangePassword: false });
+  return success(res, null, 'Password updated');
 });
 
 // PATCH /api/auth/users/:uid/disable  (super_admin only)
@@ -97,4 +129,7 @@ const listUsers = asyncHandler(async (req, res) => {
   return success(res, users);
 });
 
-module.exports = { createUser, getProfile, updateOwnProfile, toggleUserDisabled, listUsers };
+module.exports = {
+  createUser, getProfile, updateOwnProfile, toggleUserDisabled, listUsers,
+  requestOtp, clearPasswordFlag,
+};

@@ -7,6 +7,15 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
+<style>
+  .variant-row { display:grid; grid-template-columns: 1fr 1fr 80px 90px auto; gap:8px; align-items:end; margin-bottom:10px; }
+  @media (max-width:600px){ .variant-row { grid-template-columns: 1fr 1fr; } }
+  .variant-row input { padding:9px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); font-size:13.5px; width:100%; }
+  .variant-row label { font-size:10.5px; color:var(--text-muted); display:block; margin-bottom:4px; }
+  .variant-remove { background:none; border:none; color:var(--danger); font-size:18px; padding:6px; }
+  .thumb { width:38px; height:38px; border-radius:8px; object-fit:cover; background:var(--bg); border:1px solid var(--border); }
+  .thumb-placeholder { width:38px; height:38px; border-radius:8px; background:var(--bg); border:1px solid var(--border); display:flex; align-items:center; justify-content:center; color:var(--slate-light); font-size:10px; }
+</style>
 </head>
 <body>
 
@@ -34,7 +43,7 @@
 
       <div class="card">
         <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:16px;">
-          <input id="searchInput" placeholder="Search by name, SKU or barcode…" style="flex:1; min-width:220px; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
+          <input id="searchInput" placeholder="Search by name, SKU or barcode…" style="flex:1; min-width:220px; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); font-size:16px;">
           <select id="categoryFilter" style="padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
             <option value="">All categories</option>
           </select>
@@ -45,10 +54,10 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Product</th><th>SKU</th><th>Category</th><th>Size / Colour</th><th>Qty</th><th>Cost</th><th>Price</th><th></th></tr>
+              <tr><th></th><th>Product</th><th>SKU</th><th>Category</th><th>Colour</th><th>Size</th><th>Qty</th><th>Cost</th><th>Price</th><th></th></tr>
             </thead>
             <tbody id="productTableBody">
-              <tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:30px;">Loading…</td></tr>
+              <tr><td colspan="10" style="text-align:center; color:var(--text-muted); padding:30px;">Loading…</td></tr>
             </tbody>
           </table>
         </div>
@@ -57,23 +66,29 @@
   </div>
 </div>
 
-<!-- Add/Edit Product Modal -->
+<!-- Add Product Modal -->
 <div class="modal-backdrop" id="productModal" style="display:none;">
-  <div class="modal">
+  <div class="modal" style="max-width:560px;">
     <h3 style="margin-bottom:16px;">Add Product</h3>
     <form id="productForm">
       <div class="grid grid-2">
         <div class="field"><label>Product Name</label><input id="pf_name" required></div>
         <div class="field"><label>Category</label><input id="pf_category" required placeholder="e.g. Shirts"></div>
         <div class="field"><label>Brand</label><input id="pf_brand"></div>
-        <div class="field"><label>Colour</label><input id="pf_colour"></div>
-        <div class="field"><label>Size</label><input id="pf_size" placeholder="e.g. M, 42"></div>
-        <div class="field"><label>Quantity</label><input id="pf_quantity" type="number" min="0" value="0"></div>
+        <div class="field"><label>Supplier</label><input id="pf_supplier"></div>
         <div class="field"><label>Cost Price</label><input id="pf_costPrice" type="number" min="0" required></div>
         <div class="field"><label>Selling Price</label><input id="pf_sellingPrice" type="number" min="0" required></div>
-        <div class="field"><label>Supplier</label><input id="pf_supplier"></div>
         <div class="field"><label>Minimum Stock Level</label><input id="pf_minStockLevel" type="number" min="0" value="5"></div>
+        <div class="field" id="branchFieldInv"><label>Branch</label><select id="pf_branchId"><option value="">Select branch…</option></select></div>
       </div>
+
+      <hr class="seam">
+      <label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:10px;">
+        Variants — each colour/size combination becomes its own stock line with its own barcode.
+      </label>
+      <div id="variantRows"></div>
+      <button type="button" class="btn btn-outline btn-sm" id="addVariantBtn" style="margin-bottom:16px;">+ Add another variant</button>
+
       <div style="display:flex; gap:10px; margin-top:8px;">
         <button type="button" class="btn btn-outline btn-full" onclick="closeProductModal()">Cancel</button>
         <button type="submit" class="btn btn-gold btn-full" id="productSubmitBtn">Save Product</button>
@@ -93,18 +108,39 @@
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script src="js/firebase-config.js"></script>
 <script src="js/api.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/storage.js"></script>
 <script>
-let allProducts = [];
-let showLowStockOnly = false;
+var allProducts = [];
+var showLowStockOnly = false;
+var variantCount = 0;
 
-guardPage('inventory.html', async () => {
+guardPage('inventory.html', async (user) => {
+  if (!['super_admin', 'manager'].includes(user.role)) {
+    document.querySelector('.content').innerHTML = '<div class="card">You do not have access to this page.</div>';
+    return;
+  }
+  if (user.role === 'super_admin') {
+    await loadBranchesForForm();
+  } else {
+    document.getElementById('branchFieldInv').style.display = 'none';
+  }
   await loadSummary();
   await loadProducts();
+  addVariantRow(); // start with one variant row
 });
+
+async function loadBranchesForForm() {
+  try {
+    const branches = await api.get('/branches');
+    const sel = document.getElementById('pf_branchId');
+    sel.innerHTML = '<option value="">Select branch…</option>' + branches.map((b) => `<option value="${b.id}">${b.name}</option>`).join('');
+  } catch (err) { /* non-fatal */ }
+}
 
 async function loadSummary() {
   try {
@@ -137,21 +173,23 @@ function populateCategoryFilter(products) {
 function renderTable(products) {
   const body = document.getElementById('productTableBody');
   if (!products.length) {
-    body.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:30px;">No products found.</td></tr>';
+    body.innerHTML = '<tr><td colspan="10" style="text-align:center; color:var(--text-muted); padding:30px;">No products found.</td></tr>';
     return;
   }
   body.innerHTML = products.map((p) => `
     <tr>
+      <td>${p.imageUrl ? `<img src="${p.imageUrl}" class="thumb">` : `<div class="thumb-placeholder">—</div>`}</td>
       <td><strong>${p.name}</strong></td>
       <td style="font-family:var(--font-mono); font-size:12px;">${p.sku}</td>
       <td>${p.category}</td>
-      <td>${[p.size, p.colour].filter(Boolean).join(' / ') || '—'}</td>
+      <td>${p.colour || '—'}</td>
+      <td>${p.size || '—'}</td>
       <td>${p.quantity <= p.minStockLevel ? `<span class="pill pill-danger">${p.quantity}</span>` : p.quantity}</td>
       <td>${formatCurrency(p.costPrice)}</td>
       <td>${formatCurrency(p.sellingPrice)}</td>
       <td style="display:flex; gap:6px;">
-        <button class="btn btn-outline btn-sm" onclick="quickStock('${p.id}','in')">Stock In</button>
-        <button class="btn btn-outline btn-sm" onclick="quickStock('${p.id}','out')">Stock Out</button>
+        <button class="btn btn-outline btn-sm" onclick="quickStock('${p.id}','in')">In</button>
+        <button class="btn btn-outline btn-sm" onclick="quickStock('${p.id}','out')">Out</button>
       </td>
     </tr>`).join('');
 }
@@ -180,40 +218,91 @@ function debounce(fn, ms) {
   return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
 }
 
+// --- Variant rows ---
+function addVariantRow() {
+  variantCount += 1;
+  const id = variantCount;
+  const row = document.createElement('div');
+  row.className = 'variant-row';
+  row.id = `variant-${id}`;
+  row.innerHTML = `
+    <div><label>Colour</label><input placeholder="e.g. Red" id="v${id}_colour"></div>
+    <div><label>Size</label><input placeholder="e.g. M, 42" id="v${id}_size"></div>
+    <div><label>Qty</label><input type="number" min="0" value="0" id="v${id}_qty"></div>
+    <div><label>Photo</label><input type="file" accept="image/*" id="v${id}_image"></div>
+    <button type="button" class="variant-remove" onclick="document.getElementById('variant-${id}').remove()">✕</button>`;
+  document.getElementById('variantRows').appendChild(row);
+}
+document.getElementById('addVariantBtn').addEventListener('click', addVariantRow);
+
 // --- Add Product modal ---
 document.getElementById('addProductBtn').addEventListener('click', () => {
   document.getElementById('productForm').reset();
+  document.getElementById('variantRows').innerHTML = '';
+  variantCount = 0;
+  addVariantRow();
   document.getElementById('productModal').style.display = 'flex';
 });
 function closeProductModal() { document.getElementById('productModal').style.display = 'none'; }
 
 document.getElementById('productForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+
+  const branchId = document.getElementById('pf_branchId') && document.getElementById('branchFieldInv').style.display !== 'none'
+    ? document.getElementById('pf_branchId').value : undefined;
+  if (CURRENT_USER.role === 'super_admin' && !branchId) {
+    toast('Please select which branch this product belongs to', 'error');
+    return;
+  }
+
+  const rows = document.querySelectorAll('.variant-row');
+  if (!rows.length) { toast('Add at least one variant', 'error'); return; }
+
+  const common = {
+    name: document.getElementById('pf_name').value,
+    category: document.getElementById('pf_category').value,
+    brand: document.getElementById('pf_brand').value,
+    supplier: document.getElementById('pf_supplier').value,
+    costPrice: Number(document.getElementById('pf_costPrice').value),
+    sellingPrice: Number(document.getElementById('pf_sellingPrice').value),
+    minStockLevel: Number(document.getElementById('pf_minStockLevel').value),
+    branchId,
+  };
+
   const btn = document.getElementById('productSubmitBtn');
-  btn.disabled = true; btn.textContent = 'Saving…';
+  btn.disabled = true;
+
   try {
-    await api.post('/products', {
-      name: document.getElementById('pf_name').value,
-      category: document.getElementById('pf_category').value,
-      brand: document.getElementById('pf_brand').value,
-      colour: document.getElementById('pf_colour').value,
-      size: document.getElementById('pf_size').value,
-      quantity: Number(document.getElementById('pf_quantity').value),
-      costPrice: Number(document.getElementById('pf_costPrice').value),
-      sellingPrice: Number(document.getElementById('pf_sellingPrice').value),
-      supplier: document.getElementById('pf_supplier').value,
-      minStockLevel: Number(document.getElementById('pf_minStockLevel').value),
-    });
-    toast('Product added');
+    let created = 0;
+    for (const row of rows) {
+      const id = row.id.split('-')[1];
+      const colour = document.getElementById(`v${id}_colour`).value;
+      const size = document.getElementById(`v${id}_size`).value;
+      const quantity = Number(document.getElementById(`v${id}_qty`).value) || 0;
+      const imageFile = document.getElementById(`v${id}_image`).files[0];
+
+      btn.textContent = `Saving variant ${created + 1} of ${rows.length}…`;
+      let imageUrl = null;
+      if (imageFile) {
+        btn.textContent = `Uploading photo ${created + 1} of ${rows.length}…`;
+        imageUrl = await uploadImage(imageFile, 'products');
+      }
+
+      await api.post('/products', { ...common, colour, size, quantity, imageUrl });
+      created += 1;
+    }
+    toast(`${created} variant(s) added`);
     closeProductModal();
     await loadSummary();
     await loadProducts();
-  } catch (err) { toast(err.message, 'error'); }
+  } catch (err) {
+    toast(err.message, 'error');
+  }
   btn.disabled = false; btn.textContent = 'Save Product';
 });
 
 // --- Barcode scanner ---
-let html5QrCode;
+var html5QrCode;
 document.getElementById('scanBtn').addEventListener('click', () => {
   document.getElementById('scanModal').style.display = 'flex';
   html5QrCode = new Html5Qrcode('reader');

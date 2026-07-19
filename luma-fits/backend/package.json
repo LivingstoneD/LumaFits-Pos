@@ -22,7 +22,8 @@
     "compression": "^1.7.4",
     "uuid": "^9.0.1",
     "csurf": "^1.11.0",
-    "cookie-parser": "^1.4.6"
+    "cookie-parser": "^1.4.6",
+    "nodemailer": "^6.9.14"
   },
   "devDependencies": {
     "nodemon": "^3.1.0"

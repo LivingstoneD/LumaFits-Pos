@@ -16,7 +16,15 @@ const createProduct = asyncHandler(async (req, res) => {
     return failure(res, 'name, category, costPrice and sellingPrice are required', 400);
   }
 
-  const targetBranch = req.user.role === ROLES.SUPER_ADMIN ? (branchId || req.user.branchId) : req.user.branchId;
+  let targetBranch;
+  if (req.user.role === ROLES.SUPER_ADMIN) {
+    if (!branchId) {
+      return failure(res, 'Please select which branch this product belongs to', 400);
+    }
+    targetBranch = branchId;
+  } else {
+    targetBranch = req.user.branchId;
+  }
 
   const sku = await generateSKU(category);
   const barcode = await generateBarcode();

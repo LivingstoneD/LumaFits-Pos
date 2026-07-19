@@ -7,6 +7,8 @@ router.use(authenticate);
 
 router.get('/me', ctrl.getProfile);
 router.patch('/me', ctrl.updateOwnProfile);
+router.post('/request-otp', ctrl.requestOtp);
+router.patch('/clear-password-flag', ctrl.clearPasswordFlag);
 
 router.get('/users', requireRole(ROLES.SUPER_ADMIN, ROLES.MANAGER), ctrl.listUsers);
 router.post('/create-user', requireRole(ROLES.SUPER_ADMIN), ctrl.createUser);

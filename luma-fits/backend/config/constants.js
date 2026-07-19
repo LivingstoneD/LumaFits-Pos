@@ -22,6 +22,7 @@ const COLLECTIONS = {
   AUDIT_LOGS: 'auditLogs',
   LOYALTY_TRANSACTIONS: 'loyaltyTransactions',
   COUNTERS: 'counters',
+  SETTINGS: 'settings',
 };
 
 module.exports = { ROLES, COLLECTIONS };
