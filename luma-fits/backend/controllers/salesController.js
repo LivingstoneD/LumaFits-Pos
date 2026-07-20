@@ -3,7 +3,7 @@ const { COLLECTIONS, ROLES } = require('../config/constants');
 const { success, failure } = require('../utils/response');
 const { asyncHandler, logActivity } = require('../middleware/errorHandler');
 const { generateReceiptNumber } = require('../utils/idGenerator');
-const { notifyRoles } = require('../utils/notify');
+const { notifyRoles, notifyUser } = require('../utils/notify');
 
 /**
  * Computes commission for a single sale line based on the salesperson's
@@ -52,14 +52,20 @@ const createSale = asyncHandler(async (req, res) => {
     let subtotal = 0;
     let totalCost = 0;
     const lineItems = [];
+    let anyBackordered = false;
 
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       const doc = productDocs[i];
       if (!doc.exists) throw Object.assign(new Error(`Product ${item.productId} not found`), { statusCode: 404 });
       const product = doc.data();
-      if (product.quantity < item.quantity) {
+      const isPreOrder = product.availability === 'pre_order';
+
+      if (!isPreOrder && product.quantity < item.quantity) {
         throw Object.assign(new Error(`Insufficient stock for ${product.name}`), { statusCode: 400 });
+      }
+      if (isPreOrder && product.quantity < item.quantity) {
+        anyBackordered = true;
       }
 
       const lineTotal = product.sellingPrice * item.quantity;
@@ -82,7 +88,7 @@ const createSale = asyncHandler(async (req, res) => {
       });
 
       tx.update(productRefs[i], {
-        quantity: product.quantity - item.quantity,
+        quantity: Math.max(0, product.quantity - item.quantity),
         updatedAt: new Date().toISOString(),
       });
     }
@@ -100,7 +106,8 @@ const createSale = asyncHandler(async (req, res) => {
     const saleRef = db.collection(COLLECTIONS.SALES).doc();
     const receiptNumber = await generateReceiptNumber(targetBranch);
 
-    const commissionStatus = deliveryStatus === 'picked_up' ? 'earned' : 'pending';
+    const effectiveDeliveryStatus = anyBackordered ? 'pending_delivery' : deliveryStatus;
+    const commissionStatus = effectiveDeliveryStatus === 'picked_up' ? 'earned' : 'pending';
 
     const saleData = {
       receiptNumber,
@@ -112,7 +119,8 @@ const createSale = asyncHandler(async (req, res) => {
       salespersonId: req.user.uid,
       salespersonName: req.user.fullName,
       branchId: targetBranch,
-      deliveryStatus,
+      deliveryStatus: effectiveDeliveryStatus,
+      backordered: anyBackordered,
       commissionAmount: totalCommission,
       commissionStatus,
       createdAt: new Date().toISOString(),
@@ -192,46 +200,67 @@ const createSale = asyncHandler(async (req, res) => {
 
 // PATCH /api/sales/:id/delivery-status  { status: 'delivered'|'cancelled' }
 const updateDeliveryStatus = asyncHandler(async (req, res) => {
-  const { status } = req.body;
-  if (!['delivered', 'cancelled'].includes(status)) {
-    return failure(res, 'status must be "delivered" or "cancelled"', 400);
+  const { status, note } = req.body;
+  if (!['delivered', 'cancelled', 'returned'].includes(status)) {
+    return failure(res, 'status must be "delivered", "cancelled" or "returned"', 400);
   }
 
   const saleRef = db.collection(COLLECTIONS.SALES).doc(req.params.id);
+  let saleForNotify = null;
 
   await db.runTransaction(async (tx) => {
     const saleDoc = await tx.get(saleRef);
     if (!saleDoc.exists) throw Object.assign(new Error('Sale not found'), { statusCode: 404 });
     const sale = saleDoc.data();
+    saleForNotify = sale;
 
-    if (sale.deliveryStatus === 'delivered' || sale.deliveryStatus === 'cancelled') {
-      throw Object.assign(new Error('This sale has already been finalized'), { statusCode: 400 });
+    if (['cancelled', 'returned'].includes(sale.deliveryStatus)) {
+      throw Object.assign(new Error('This sale has already been cancelled or returned'), { statusCode: 400 });
     }
 
-    if (status === 'cancelled') {
-      // Reverse stock
+    if (status === 'cancelled' && sale.deliveryStatus !== 'pending_delivery') {
+      throw Object.assign(new Error('Only a sale still pending delivery can be cancelled. Use "Returned" if the item already left the store.'), { statusCode: 400 });
+    }
+    if (status === 'returned' && !['picked_up', 'delivered'].includes(sale.deliveryStatus)) {
+      throw Object.assign(new Error('Only a picked-up or delivered sale can be marked as returned.'), { statusCode: 400 });
+    }
+
+    const now = new Date().toISOString();
+
+    if (status === 'cancelled' || status === 'returned') {
+      // Reverse stock for every line
       for (const item of sale.items) {
         const pRef = db.collection(COLLECTIONS.PRODUCTS).doc(item.productId);
         const pDoc = await tx.get(pRef);
         if (pDoc.exists) {
-          tx.update(pRef, { quantity: pDoc.data().quantity + item.quantity, updatedAt: new Date().toISOString() });
+          tx.update(pRef, { quantity: pDoc.data().quantity + item.quantity, updatedAt: now });
         }
       }
-      tx.update(saleRef, { deliveryStatus: 'cancelled', commissionStatus: 'cancelled' });
+      tx.update(saleRef, {
+        deliveryStatus: status, commissionStatus: 'cancelled',
+        statusReason: status, statusNote: note || null, statusChangedAt: now, statusChangedBy: req.user.uid,
+      });
 
       const commSnap = await db.collection(COLLECTIONS.COMMISSIONS).where('saleId', '==', req.params.id).get();
       commSnap.forEach((doc) => tx.update(doc.ref, { status: 'cancelled' }));
     } else {
       // Delivered → commission becomes earned
-      tx.update(saleRef, { deliveryStatus: 'delivered', commissionStatus: 'earned' });
+      tx.update(saleRef, { deliveryStatus: 'delivered', commissionStatus: 'earned', statusChangedAt: now, statusChangedBy: req.user.uid });
       const commSnap = await db.collection(COLLECTIONS.COMMISSIONS).where('saleId', '==', req.params.id).get();
       commSnap.forEach((doc) => tx.update(doc.ref, { status: 'earned' }));
     }
   });
 
+  if (saleForNotify && (status === 'cancelled' || status === 'returned')) {
+    await notifyUser(
+      saleForNotify.salespersonId, 'sale_status_changed',
+      `Your sale ${saleForNotify.receiptNumber} was marked as ${status}${note ? ` — ${note}` : ''}. The commission on it has been removed.`,
+    );
+  }
+
   await logActivity({
     userId: req.user.uid, userName: req.user.fullName, action: `SALE_${status.toUpperCase()}`,
-    entity: 'sale', entityId: req.params.id,
+    entity: 'sale', entityId: req.params.id, details: { note },
   });
 
   return success(res, null, `Sale marked as ${status}`);

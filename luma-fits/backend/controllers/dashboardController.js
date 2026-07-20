@@ -19,7 +19,7 @@ const getOverview = asyncHandler(async (req, res) => {
   let salesQuery = db.collection(COLLECTIONS.SALES);
   if (branchId) salesQuery = salesQuery.where('branchId', '==', branchId);
   const salesSnap = await salesQuery.get();
-  const sales = salesSnap.docs.map((d) => d.data()).filter((s) => s.deliveryStatus !== 'cancelled');
+  const sales = salesSnap.docs.map((d) => d.data()).filter((s) => !['cancelled', 'returned'].includes(s.deliveryStatus));
 
   const sumSince = (period) => sales
     .filter((s) => new Date(s.createdAt) >= startOf(period))
@@ -106,7 +106,7 @@ const getTrend = asyncHandler(async (req, res) => {
   const byDay = {};
   salesSnap.docs.forEach((d) => {
     const s = d.data();
-    if (s.deliveryStatus === 'cancelled') return;
+    if (['cancelled', 'returned'].includes(s.deliveryStatus)) return;
     if (new Date(s.createdAt) < since) return;
     const day = s.createdAt.slice(0, 10);
     if (!byDay[day]) byDay[day] = { revenue: 0, profit: 0, count: 0 };

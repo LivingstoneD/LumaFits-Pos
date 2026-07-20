@@ -186,8 +186,24 @@ input, select, textarea { font-family: var(--font-body); }
 }
 .icon-btn svg { width: 17px; height: 17px; color: var(--text-muted); }
 .badge-dot {
-  position: absolute; top: 6px; right: 6px; width: 7px; height: 7px;
+  position: absolute; top: 6px; right: 6px; width: 8px; height: 8px;
   border-radius: 50%; background: var(--danger); border: 1.5px solid var(--surface);
+  animation: pulseDot 1.6s ease-in-out infinite;
+}
+@keyframes pulseDot {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(179,67,43,0.5); }
+  50% { box-shadow: 0 0 0 4px rgba(179,67,43,0); }
+}
+.icon-btn.has-notif svg { color: var(--danger); }
+.icon-btn.has-notif { animation: bellShake 4s ease-in-out infinite; }
+@keyframes bellShake {
+  0%, 92%, 100% { transform: rotate(0deg); }
+  93% { transform: rotate(-12deg); }
+  94% { transform: rotate(10deg); }
+  95% { transform: rotate(-8deg); }
+  96% { transform: rotate(6deg); }
+  97% { transform: rotate(-3deg); }
+  98% { transform: rotate(0deg); }
 }
 
 .avatar {

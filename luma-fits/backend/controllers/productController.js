@@ -10,7 +10,7 @@ const createProduct = asyncHandler(async (req, res) => {
   const {
     name, category, brand, colour, size, quantity,
     costPrice, sellingPrice, supplier, purchaseDate,
-    minStockLevel, imageUrl, branchId,
+    minStockLevel, imageUrl, branchId, availability,
   } = req.body;
 
   if (!name || !category || costPrice == null || sellingPrice == null) {
@@ -45,6 +45,7 @@ const createProduct = asyncHandler(async (req, res) => {
     supplier: supplier || null,
     purchaseDate: purchaseDate || new Date().toISOString(),
     minStockLevel: Number(minStockLevel) || 5,
+    availability: availability === 'pre_order' ? 'pre_order' : 'in_store',
     branchId: targetBranch,
     active: true,
     createdBy: req.user.uid,
@@ -128,7 +129,7 @@ const updateProduct = asyncHandler(async (req, res) => {
   if (!doc.exists) return failure(res, 'Product not found', 404);
 
   const editable = ['name', 'category', 'brand', 'colour', 'size', 'costPrice',
-    'sellingPrice', 'supplier', 'minStockLevel', 'imageUrl'];
+    'sellingPrice', 'supplier', 'minStockLevel', 'imageUrl', 'availability'];
   const updates = { updatedAt: new Date().toISOString() };
   for (const field of editable) {
     if (req.body[field] !== undefined) updates[field] = req.body[field];

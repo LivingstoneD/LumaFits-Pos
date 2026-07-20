@@ -206,13 +206,17 @@ async function loadCustomers() {
 function renderPicker(list) {
   const el = document.getElementById('productPicker');
   if (!list.length) { el.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">No products found.</p>'; return; }
-  el.innerHTML = list.map((p) => `
+  el.innerHTML = list.map((p) => {
+    const avail = p.availability || (p.quantity > 0 ? 'in_store' : 'pre_order');
+    const isPreOrder = avail === 'pre_order';
+    return `
     <div class="product-pick" onclick="addToCart('${p.id}')">
-      <span class="avail-badge ${p.quantity > 0 ? 'in-store' : 'pre-order'}">${p.quantity > 0 ? 'In Store' : 'Pre-order'}</span>
+      <span class="avail-badge ${isPreOrder ? 'pre-order' : 'in-store'}">${isPreOrder ? 'Pre-order' : 'In Store'}</span>
       <div class="name">${p.name}</div>
       <div class="meta">${p.size || ''} ${p.colour || ''} · ${formatCurrency(p.sellingPrice)}</div>
-      <div class="meta">${p.quantity > 0 ? `${p.quantity} in stock` : 'Delivered on restock'}</div>
-    </div>`).join('');
+      <div class="meta">${p.quantity > 0 ? `${p.quantity} in stock` : (isPreOrder ? 'Made/sourced to order' : 'Out of stock')}</div>
+    </div>`;
+  }).join('');
 }
 
 document.getElementById('posSearch').addEventListener('input', (e) => {
@@ -223,13 +227,19 @@ document.getElementById('posSearch').addEventListener('input', (e) => {
 function addToCart(productId) {
   const p = products.find((x) => x.id === productId);
   if (!p) return;
-  if (p.quantity < 1) { toast('This product is out of stock', 'error'); return; }
+  const isPreOrder = (p.availability || (p.quantity > 0 ? 'in_store' : 'pre_order')) === 'pre_order';
+
+  if (!isPreOrder && p.quantity < 1) { toast('This product is out of stock', 'error'); return; }
+
   const existing = cart.find((l) => l.productId === productId);
   if (existing) {
-    if (existing.quantity >= p.quantity) { toast('No more stock available', 'error'); return; }
+    if (!isPreOrder && existing.quantity >= p.quantity) { toast('No more stock available', 'error'); return; }
     existing.quantity += 1;
   } else {
-    cart.push({ productId, name: p.name, sellingPrice: p.sellingPrice, quantity: 1, maxQuantity: p.quantity });
+    cart.push({ productId, name: p.name, sellingPrice: p.sellingPrice, quantity: 1, maxQuantity: isPreOrder ? Infinity : p.quantity, isPreOrder });
+  }
+  if (isPreOrder && p.quantity < (existing ? existing.quantity : 1)) {
+    toast(`${p.name} will be sold as a pre-order — delivery will be marked pending`, 'success');
   }
   renderCart();
 }

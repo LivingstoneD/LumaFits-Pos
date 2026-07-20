@@ -170,6 +170,67 @@ const getCommissionsOverview = asyncHandler(async (req, res) => {
   return success(res, overview);
 });
 
+// POST /api/commissions/backfill  (super_admin only)
+// Recomputes commission for past sales that have no commission record yet —
+// typically because the salesperson's rate was set AFTER those sales happened.
+// Uses each sale's already-stored item cost/price (no need to re-read products),
+// and respects the sale's current delivery status for earned-vs-pending.
+const backfillCommissions = asyncHandler(async (req, res) => {
+  const [salesSnap, commSnap, usersSnap] = await Promise.all([
+    db.collection(COLLECTIONS.SALES).get(),
+    db.collection(COLLECTIONS.COMMISSIONS).get(),
+    db.collection(COLLECTIONS.USERS).where('role', '==', ROLES.SALESPERSON).get(),
+  ]);
+
+  const salesWithCommission = new Set(commSnap.docs.map((d) => d.data().saleId));
+  const profileByUid = {};
+  usersSnap.docs.forEach((d) => {
+    const data = d.data();
+    if (data.commissionProfile) profileByUid[d.id] = data.commissionProfile;
+  });
+
+  let updatedCount = 0;
+  const batch = db.batch();
+
+  for (const saleDoc of salesSnap.docs) {
+    const sale = saleDoc.data();
+    if (salesWithCommission.has(saleDoc.id)) continue;
+    if (['cancelled', 'returned'].includes(sale.deliveryStatus)) continue;
+    const profile = profileByUid[sale.salespersonId];
+    if (!profile) continue;
+
+    let totalCommission = 0;
+    const updatedItems = sale.items.map((item) => {
+      const lineProfit = item.lineTotal - item.lineCost;
+      let commission = 0;
+      if (profile.type === 'percentage') commission = (lineProfit * profile.value) / 100;
+      if (profile.type === 'fixed') commission = profile.value * item.quantity;
+      totalCommission += commission;
+      return { ...item, commission };
+    });
+
+    if (totalCommission <= 0) continue;
+
+    const status = ['picked_up', 'delivered'].includes(sale.deliveryStatus) ? 'earned' : 'pending';
+    const commRef = db.collection(COLLECTIONS.COMMISSIONS).doc();
+    batch.set(commRef, {
+      saleId: saleDoc.id, receiptNumber: sale.receiptNumber, salespersonId: sale.salespersonId,
+      amount: totalCommission, status, branchId: sale.branchId, createdAt: sale.createdAt, backfilled: true,
+    });
+    batch.update(saleDoc.ref, { items: updatedItems, commissionAmount: totalCommission, commissionStatus: status });
+    updatedCount += 1;
+  }
+
+  if (updatedCount > 0) await batch.commit();
+
+  await logActivity({
+    userId: req.user.uid, userName: req.user.fullName, action: 'BACKFILL_COMMISSIONS',
+    entity: 'commissions', details: { updatedCount },
+  });
+
+  return success(res, { updatedCount }, `Recalculated commission for ${updatedCount} sale(s)`);
+});
+
 module.exports = {
-  getMyCommissionSummary, requestWithdrawal, reviewWithdrawal, listWithdrawals, getCommissionsOverview,
+  getMyCommissionSummary, requestWithdrawal, reviewWithdrawal, listWithdrawals, getCommissionsOverview, backfillCommissions,
 };

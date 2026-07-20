@@ -79,6 +79,13 @@
         <div class="field"><label>Cost Price</label><input id="pf_costPrice" type="number" min="0" required></div>
         <div class="field"><label>Selling Price</label><input id="pf_sellingPrice" type="number" min="0" required></div>
         <div class="field"><label>Minimum Stock Level</label><input id="pf_minStockLevel" type="number" min="0" value="5"></div>
+        <div class="field">
+          <label>Availability</label>
+          <select id="pf_availability">
+            <option value="in_store">In Store (sell from stock on hand)</option>
+            <option value="pre_order">Pre-order (can be sold even with 0 stock, delivered later)</option>
+          </select>
+        </div>
         <div class="field" id="branchFieldInv"><label>Branch</label><select id="pf_branchId"><option value="">Select branch…</option></select></div>
       </div>
 
@@ -92,6 +99,41 @@
       <div style="display:flex; gap:10px; margin-top:8px;">
         <button type="button" class="btn btn-outline btn-full" onclick="closeProductModal()">Cancel</button>
         <button type="submit" class="btn btn-gold btn-full" id="productSubmitBtn">Save Product</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Edit Product Modal -->
+<div class="modal-backdrop" id="editModal" style="display:none;">
+  <div class="modal" style="max-width:520px;">
+    <h3 style="margin-bottom:16px;">Edit Product</h3>
+    <form id="editForm">
+      <div class="grid grid-2">
+        <div class="field"><label>Product Name</label><input id="ef_name" required></div>
+        <div class="field"><label>Category</label><input id="ef_category" required></div>
+        <div class="field"><label>Brand</label><input id="ef_brand"></div>
+        <div class="field"><label>Supplier</label><input id="ef_supplier"></div>
+        <div class="field"><label>Colour</label><input id="ef_colour"></div>
+        <div class="field"><label>Size</label><input id="ef_size"></div>
+        <div class="field"><label>Cost Price</label><input id="ef_costPrice" type="number" min="0" required></div>
+        <div class="field"><label>Selling Price</label><input id="ef_sellingPrice" type="number" min="0" required></div>
+        <div class="field"><label>Minimum Stock Level</label><input id="ef_minStockLevel" type="number" min="0"></div>
+        <div class="field">
+          <label>Availability</label>
+          <select id="ef_availability">
+            <option value="in_store">In Store</option>
+            <option value="pre_order">Pre-order</option>
+          </select>
+        </div>
+      </div>
+      <div class="field"><label>Replace Photo (optional)</label><input id="ef_image" type="file" accept="image/*"></div>
+      <p style="font-size:11.5px; color:var(--text-muted); margin:-8px 0 16px;">
+        To change quantity, use the In/Out stock buttons instead — this keeps the stock history log accurate.
+      </p>
+      <div style="display:flex; gap:10px;">
+        <button type="button" class="btn btn-outline btn-full" onclick="closeEditModal()">Cancel</button>
+        <button type="submit" class="btn btn-gold btn-full" id="editSubmitBtn">Save Changes</button>
       </div>
     </form>
   </div>
@@ -191,10 +233,11 @@ function renderTable(products) {
       <td>${p.colour || '—'}</td>
       <td>${p.size || '—'}</td>
       <td>${p.quantity <= p.minStockLevel ? `<span class="pill pill-danger">${p.quantity}</span>` : p.quantity}</td>
-      <td>${p.quantity > 0 ? '<span class="pill pill-success">In Store</span>' : '<span class="pill pill-warn">Pre-order</span>'}</td>
+      <td>${(p.availability || (p.quantity > 0 ? 'in_store' : 'pre_order')) === 'in_store' ? '<span class="pill pill-success">In Store</span>' : '<span class="pill pill-warn">Pre-order</span>'}</td>
       <td>${formatCurrency(p.costPrice)}</td>
       <td>${formatCurrency(p.sellingPrice)}</td>
       <td style="display:flex; gap:6px;">
+        <button class="btn btn-outline btn-sm" onclick='openEditModal(${JSON.stringify(p).replace(/'/g, "&apos;")})'>Edit</button>
         <button class="btn btn-outline btn-sm" onclick="quickStock('${p.id}','in')">In</button>
         <button class="btn btn-outline btn-sm" onclick="quickStock('${p.id}','out')">Out</button>
       </td>
@@ -273,6 +316,7 @@ document.getElementById('productForm').addEventListener('submit', async (e) => {
     costPrice: Number(document.getElementById('pf_costPrice').value),
     sellingPrice: Number(document.getElementById('pf_sellingPrice').value),
     minStockLevel: Number(document.getElementById('pf_minStockLevel').value),
+    availability: document.getElementById('pf_availability').value,
     branchId,
   };
 
@@ -306,6 +350,57 @@ document.getElementById('productForm').addEventListener('submit', async (e) => {
     toast(err.message, 'error');
   }
   btn.disabled = false; btn.textContent = 'Save Product';
+});
+
+// --- Edit Product modal ---
+var editTargetId = null;
+
+function openEditModal(p) {
+  editTargetId = p.id;
+  document.getElementById('ef_name').value = p.name;
+  document.getElementById('ef_category').value = p.category;
+  document.getElementById('ef_brand').value = p.brand || '';
+  document.getElementById('ef_supplier').value = p.supplier || '';
+  document.getElementById('ef_colour').value = p.colour || '';
+  document.getElementById('ef_size').value = p.size || '';
+  document.getElementById('ef_costPrice').value = p.costPrice;
+  document.getElementById('ef_sellingPrice').value = p.sellingPrice;
+  document.getElementById('ef_minStockLevel').value = p.minStockLevel;
+  document.getElementById('ef_availability').value = p.availability || 'in_store';
+  document.getElementById('ef_image').value = '';
+  document.getElementById('editModal').style.display = 'flex';
+}
+function closeEditModal() { document.getElementById('editModal').style.display = 'none'; }
+
+document.getElementById('editForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('editSubmitBtn');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    const updates = {
+      name: document.getElementById('ef_name').value,
+      category: document.getElementById('ef_category').value,
+      brand: document.getElementById('ef_brand').value,
+      supplier: document.getElementById('ef_supplier').value,
+      colour: document.getElementById('ef_colour').value,
+      size: document.getElementById('ef_size').value,
+      costPrice: Number(document.getElementById('ef_costPrice').value),
+      sellingPrice: Number(document.getElementById('ef_sellingPrice').value),
+      minStockLevel: Number(document.getElementById('ef_minStockLevel').value),
+      availability: document.getElementById('ef_availability').value,
+    };
+    const imageFile = document.getElementById('ef_image').files[0];
+    if (imageFile) {
+      btn.textContent = 'Uploading photo…';
+      updates.imageUrl = await uploadImage(imageFile, 'products');
+    }
+    await api.patch(`/products/${editTargetId}`, updates);
+    toast('Product updated');
+    closeEditModal();
+    await loadSummary();
+    await loadProducts();
+  } catch (err) { toast(err.message, 'error'); }
+  btn.disabled = false; btn.textContent = 'Save Changes';
 });
 
 // --- Barcode scanner ---

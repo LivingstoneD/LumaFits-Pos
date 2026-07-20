@@ -50,6 +50,7 @@
             <input type="date" id="ov_to" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg);">
             <button class="btn btn-outline btn-sm" id="ov_applyBtn">Filter</button>
             <button class="btn btn-outline btn-sm" id="ov_clearBtn">Clear</button>
+            <button class="btn btn-gold btn-sm" id="ov_backfillBtn">Recalculate Missing Commissions</button>
           </div>
         </div>
         <p style="font-size:12px; color:var(--text-muted); margin:-8px 0 14px;">
@@ -135,6 +136,18 @@ document.getElementById('ov_clearBtn').addEventListener('click', () => {
   document.getElementById('ov_from').value = '';
   document.getElementById('ov_to').value = '';
   loadOverview();
+});
+
+document.getElementById('ov_backfillBtn').addEventListener('click', async () => {
+  if (!confirm('This will scan every past sale and add commission for any that are missing it (e.g. sales made before a rate was set). Continue?')) return;
+  const btn = document.getElementById('ov_backfillBtn');
+  btn.disabled = true; btn.textContent = 'Recalculating…';
+  try {
+    const result = await api.post('/commissions/backfill');
+    toast(result.updatedCount > 0 ? `Updated ${result.updatedCount} sale(s)` : 'Nothing needed updating — all sales already have commission recorded.');
+    await loadOverview();
+  } catch (err) { toast(err.message, 'error'); }
+  btn.disabled = false; btn.textContent = 'Recalculate Missing Commissions';
 });
 
 async function loadWithdrawals() {
