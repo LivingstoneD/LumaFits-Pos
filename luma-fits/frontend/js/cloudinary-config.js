@@ -15,5 +15,5 @@
 //    - Save.
 // 4. Paste your Cloud name and preset name below.
 
-var CLOUDINARY_CLOUD_NAME = "YOUR_CLOUD_NAME";
-var CLOUDINARY_UPLOAD_PRESET = "YOUR_UPLOAD_PRESET";
+var CLOUDINARY_CLOUD_NAME = "vgddqkuu";
+var CLOUDINARY_UPLOAD_PRESET = "Lumafits";
