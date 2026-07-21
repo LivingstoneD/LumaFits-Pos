@@ -73,7 +73,13 @@
     <form id="productForm">
       <div class="grid grid-2">
         <div class="field"><label>Product Name</label><input id="pf_name" required></div>
-        <div class="field"><label>Category</label><input id="pf_category" required placeholder="e.g. Shirts"></div>
+        <div class="field">
+          <label>Category</label>
+          <div style="display:flex; gap:8px;">
+            <select id="pf_category" required style="flex:1;"><option value="">Select category…</option></select>
+            <button type="button" class="btn btn-outline btn-sm" id="newCategoryBtn">+ New</button>
+          </div>
+        </div>
         <div class="field"><label>Brand</label><input id="pf_brand"></div>
         <div class="field"><label>Supplier</label><input id="pf_supplier"></div>
         <div class="field"><label>Cost Price</label><input id="pf_costPrice" type="number" min="0" required></div>
@@ -111,7 +117,7 @@
     <form id="editForm">
       <div class="grid grid-2">
         <div class="field"><label>Product Name</label><input id="ef_name" required></div>
-        <div class="field"><label>Category</label><input id="ef_category" required></div>
+        <div class="field"><label>Category</label><select id="ef_category" required></select></div>
         <div class="field"><label>Brand</label><input id="ef_brand"></div>
         <div class="field"><label>Supplier</label><input id="ef_supplier"></div>
         <div class="field"><label>Colour</label><input id="ef_colour"></div>
@@ -150,9 +156,9 @@
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script src="js/firebase-config.js"></script>
+<script src="js/cloudinary-config.js"></script>
 <script src="js/api.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/storage.js"></script>
@@ -160,6 +166,7 @@
 var allProducts = [];
 var showLowStockOnly = false;
 var variantCount = 0;
+var allCategoriesInv = [];
 
 guardPage('inventory.html', async (user) => {
   if (!['super_admin', 'manager'].includes(user.role)) {
@@ -171,9 +178,30 @@ guardPage('inventory.html', async (user) => {
   } else {
     document.getElementById('branchFieldInv').style.display = 'none';
   }
+  await loadCategoriesInv();
   await loadSummary();
   await loadProducts();
   addVariantRow(); // start with one variant row
+});
+
+async function loadCategoriesInv() {
+  try {
+    allCategoriesInv = await api.get('/categories');
+    const sel = document.getElementById('pf_category');
+    sel.innerHTML = '<option value="">Select category…</option>' +
+      allCategoriesInv.map((c) => `<option value="${c.name}">${c.name}</option>`).join('');
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+document.getElementById('newCategoryBtn').addEventListener('click', async () => {
+  const name = prompt('New category name (e.g. "Jeans", "Shirts", "Shoes"):');
+  if (!name || !name.trim()) return;
+  try {
+    const category = await api.post('/categories', { name: name.trim() });
+    toast('Category created');
+    await loadCategoriesInv();
+    document.getElementById('pf_category').value = category.name;
+  } catch (err) { toast(err.message, 'error'); }
 });
 
 async function loadBranchesForForm() {
@@ -358,7 +386,7 @@ var editTargetId = null;
 function openEditModal(p) {
   editTargetId = p.id;
   document.getElementById('ef_name').value = p.name;
-  document.getElementById('ef_category').value = p.category;
+  document.getElementById('ef_category').innerHTML = allCategoriesInv.map((c) => `<option value="${c.name}" ${c.name === p.category ? 'selected' : ''}>${c.name}</option>`).join('');
   document.getElementById('ef_brand').value = p.brand || '';
   document.getElementById('ef_supplier').value = p.supplier || '';
   document.getElementById('ef_colour').value = p.colour || '';

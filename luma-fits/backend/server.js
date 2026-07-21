@@ -53,6 +53,7 @@ app.use('/api/dashboard', require('./routes/dashboardRoutes'));
 app.use('/api/branches', require('./routes/branchRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));
 app.use('/api/settings', require('./routes/settingsRoutes'));
+app.use('/api/categories', require('./routes/categoryRoutes'));
 
 app.use(notFound);
 app.use(errorHandler);

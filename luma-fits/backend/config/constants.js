@@ -23,6 +23,7 @@ const COLLECTIONS = {
   LOYALTY_TRANSACTIONS: 'loyaltyTransactions',
   COUNTERS: 'counters',
   SETTINGS: 'settings',
+  CATEGORIES: 'categories',
 };
 
 module.exports = { ROLES, COLLECTIONS };

@@ -24,6 +24,20 @@
   .cart-line { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
   .qty-ctrl { display: flex; align-items: center; gap: 8px; }
   .qty-ctrl button { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); }
+
+  .category-card { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; cursor: pointer; background: var(--surface); }
+  .category-card:hover { border-color: var(--gold); }
+  .category-card-img { width: 100%; height: 90px; object-fit: cover; display: block; background: var(--bg); }
+  .category-card-img.placeholder {
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-display); font-size: 30px; color: var(--gold-deep);
+    background: linear-gradient(135deg, var(--gold-soft), var(--bg));
+  }
+  .category-card-name { font-size: 13.5px; font-weight: 600; padding: 10px 12px 2px; }
+  .category-card-count { font-size: 11px; color: var(--text-muted); padding: 0 12px 10px; }
+
+  .product-pick .thumb-img { width: 100%; height: 80px; object-fit: cover; border-radius: 8px; margin-bottom: 8px; background: var(--bg); }
+  .product-pick .thumb-placeholder { width: 100%; height: 80px; border-radius: 8px; margin-bottom: 8px; background: var(--bg); display: flex; align-items: center; justify-content: center; color: var(--slate-light); font-size: 11px; }
 </style>
 </head>
 <body>
@@ -45,8 +59,19 @@
 
       <div class="pos-grid">
         <div class="card">
-          <input id="posSearch" placeholder="Search products by name, SKU or barcode…" style="width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); margin-bottom:14px;">
-          <div class="grid grid-3" id="productPicker" style="gap:10px;"></div>
+          <input id="posSearch" placeholder="Search products by name, SKU or barcode…" style="width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); margin-bottom:14px; font-size:16px;">
+
+          <div id="categoryView">
+            <div class="grid grid-3" id="categoryCards" style="gap:10px;"></div>
+          </div>
+
+          <div id="productsView" style="display:none;">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
+              <button class="btn btn-outline btn-sm" onclick="backToCategories()">← All Categories</button>
+              <h3 id="activeCategoryTitle" style="font-size:15px;"></h3>
+            </div>
+            <div class="grid grid-3" id="productPicker" style="gap:10px;"></div>
+          </div>
         </div>
 
         <div class="card">
@@ -159,12 +184,56 @@
 var products = [];
 var cart = []; // { productId, name, sellingPrice, quantity, maxQuantity }
 var storeSettings = null;
+var categories = [];
+var currentCategory = null;
 
 guardPage('sales.html', async () => {
   await loadProducts();
+  await loadCategoriesForPos();
   await loadCustomers();
   await loadStoreSettings();
 });
+
+async function loadCategoriesForPos() {
+  try {
+    categories = await api.get('/categories');
+    renderCategoryCards();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+function renderCategoryCards() {
+  const el = document.getElementById('categoryCards');
+  if (!categories.length) {
+    el.innerHTML = '<p style="color:var(--text-muted); font-size:13px; grid-column:1/-1;">No categories yet — an admin or manager can add some from the Inventory page.</p>';
+    return;
+  }
+  el.innerHTML = categories.map((c) => {
+    const count = products.filter((p) => p.category === c.name).length;
+    return `
+    <div class="category-card" onclick="openCategory('${c.name.replace(/'/g, "\\'")}')">
+      ${c.imageUrl
+        ? `<img src="${c.imageUrl}" class="category-card-img">`
+        : `<div class="category-card-img placeholder">${c.name.charAt(0).toUpperCase()}</div>`}
+      <div class="category-card-name">${c.name}</div>
+      <div class="category-card-count">${count} item${count === 1 ? '' : 's'}</div>
+    </div>`;
+  }).join('');
+}
+
+function openCategory(name) {
+  currentCategory = name;
+  document.getElementById('categoryView').style.display = 'none';
+  document.getElementById('productsView').style.display = 'block';
+  document.getElementById('activeCategoryTitle').textContent = name;
+  renderPicker(products.filter((p) => p.category === name));
+}
+
+function backToCategories() {
+  currentCategory = null;
+  document.getElementById('posSearch').value = '';
+  document.getElementById('productsView').style.display = 'none';
+  document.getElementById('categoryView').style.display = 'block';
+}
 
 async function loadStoreSettings() {
   try {
@@ -190,7 +259,6 @@ document.getElementById('paymentMethod').addEventListener('change', (e) => {
 async function loadProducts() {
   try {
     products = await api.get('/products');
-    renderPicker(products);
   } catch (err) { toast(err.message, 'error'); }
 }
 
@@ -212,6 +280,7 @@ function renderPicker(list) {
     return `
     <div class="product-pick" onclick="addToCart('${p.id}')">
       <span class="avail-badge ${isPreOrder ? 'pre-order' : 'in-store'}">${isPreOrder ? 'Pre-order' : 'In Store'}</span>
+      ${p.imageUrl ? `<img src="${p.imageUrl}" class="thumb-img">` : `<div class="thumb-placeholder">No photo</div>`}
       <div class="name">${p.name}</div>
       <div class="meta">${p.size || ''} ${p.colour || ''} · ${formatCurrency(p.sellingPrice)}</div>
       <div class="meta">${p.quantity > 0 ? `${p.quantity} in stock` : (isPreOrder ? 'Made/sourced to order' : 'Out of stock')}</div>
@@ -220,8 +289,15 @@ function renderPicker(list) {
 }
 
 document.getElementById('posSearch').addEventListener('input', (e) => {
-  const q = e.target.value.toLowerCase();
-  renderPicker(products.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)));
+  const q = e.target.value.toLowerCase().trim();
+  if (!q) {
+    if (currentCategory) { openCategory(currentCategory); } else { backToCategories(); }
+    return;
+  }
+  document.getElementById('categoryView').style.display = 'none';
+  document.getElementById('productsView').style.display = 'block';
+  document.getElementById('activeCategoryTitle').textContent = 'Search results';
+  renderPicker(products.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || (p.barcode || '').includes(q)));
 });
 
 function addToCart(productId) {
@@ -314,6 +390,8 @@ document.getElementById('checkoutBtn').addEventListener('click', async () => {
     cart = [];
     renderCart();
     await loadProducts();
+    renderCategoryCards();
+    if (currentCategory) renderPicker(products.filter((p) => p.category === currentCategory));
   } catch (err) {
     toast(err.message, 'error');
   }

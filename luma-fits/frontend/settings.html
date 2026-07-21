@@ -42,7 +42,7 @@
         </div>
 
         <div>
-          <div class="card" style="margin-bottom:18px;">
+          <div class="card" id="storeDetailsCard" style="margin-bottom:18px;">
             <h3 style="font-size:15px; margin-bottom:14px;">Store Details &amp; Payment Account</h3>
             <p style="font-size:12px; color:var(--text-muted); margin:-6px 0 14px;">Shown on receipts and to staff when a customer pays by transfer.</p>
             <form id="storeForm">
@@ -74,7 +74,37 @@
           </div>
         </div>
       </div>
+
+      <div class="card" id="categoriesCard" style="margin-top:18px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
+          <h3 style="font-size:15px;">Categories</h3>
+          <button class="btn btn-gold btn-sm" id="addCategoryBtn">+ Add Category</button>
+        </div>
+        <p style="font-size:12px; color:var(--text-muted); margin:-8px 0 14px;">
+          These appear as cards on the Sales/POS home screen so a salesperson can quickly find items. Add a photo to make each one easy to recognize at a glance.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th></th><th>Name</th><th></th></tr></thead>
+            <tbody id="categoryTableBody"><tr><td colspan="3" style="text-align:center; padding:24px; color:var(--text-muted);">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
     </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="categoryModal" style="display:none;">
+  <div class="modal">
+    <h3 style="margin-bottom:16px;" id="categoryModalTitle">Add Category</h3>
+    <form id="categoryForm">
+      <div class="field"><label>Name</label><input id="cf_name" required placeholder="e.g. Jeans"></div>
+      <div class="field"><label>Photo (optional)</label><input id="cf_image" type="file" accept="image/*"></div>
+      <div style="display:flex; gap:10px;">
+        <button type="button" class="btn btn-outline btn-full" onclick="closeCategoryModal()">Cancel</button>
+        <button type="submit" class="btn btn-gold btn-full" id="categorySubmitBtn">Save</button>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -95,8 +125,8 @@
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script src="js/firebase-config.js"></script>
+<script src="js/cloudinary-config.js"></script>
 <script src="js/api.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/storage.js"></script>
@@ -105,18 +135,25 @@ var allBranchesSettings = [];
 var allProductsSettings = [];
 
 guardPage('settings.html', async (user) => {
-  if (!['super_admin', 'accountant'].includes(user.role)) {
+  if (!['super_admin', 'accountant', 'manager'].includes(user.role)) {
     document.querySelector('.content').innerHTML = '<div class="card">You do not have access to this page.</div>';
     return;
   }
-  if (user.role === 'accountant') {
-    document.getElementById('branchesCard').style.display = 'none';
-    document.getElementById('transferCard').style.display = 'none';
-  } else {
+  const isSuperAdmin = user.role === 'super_admin';
+  const isManager = user.role === 'manager';
+  const isAccountant = user.role === 'accountant';
+
+  document.getElementById('branchesCard').style.display = isSuperAdmin ? 'block' : 'none';
+  document.getElementById('transferCard').style.display = isSuperAdmin ? 'block' : 'none';
+  document.getElementById('storeDetailsCard').style.display = (isSuperAdmin || isAccountant) ? 'block' : 'none';
+  document.getElementById('categoriesCard').style.display = (isSuperAdmin || isManager) ? 'block' : 'none';
+
+  if (isSuperAdmin) {
     await loadBranches();
     await loadProductsForTransfer();
   }
-  await loadStoreSettings();
+  if (isSuperAdmin || isAccountant) await loadStoreSettings();
+  if (isSuperAdmin || isManager) await loadCategoriesSettings();
 });
 
 async function loadStoreSettings() {
@@ -153,6 +190,80 @@ document.getElementById('storeForm').addEventListener('submit', async (e) => {
   } catch (err) { toast(err.message, 'error'); }
   btn.disabled = false; btn.textContent = 'Save Store Details';
 });
+
+// --- Categories ---
+var allCategoriesSettings = [];
+var categoryEditId = null;
+
+async function loadCategoriesSettings() {
+  try {
+    allCategoriesSettings = await api.get('/categories');
+    renderCategoryTable();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+function renderCategoryTable() {
+  const body = document.getElementById('categoryTableBody');
+  if (!allCategoriesSettings.length) {
+    body.innerHTML = '<tr><td colspan="3" style="text-align:center; padding:24px; color:var(--text-muted);">No categories yet.</td></tr>';
+    return;
+  }
+  body.innerHTML = allCategoriesSettings.map((c) => `
+    <tr>
+      <td>${c.imageUrl ? `<img src="${c.imageUrl}" style="width:36px; height:36px; border-radius:8px; object-fit:cover;">` : `<div style="width:36px; height:36px; border-radius:8px; background:var(--bg); border:1px solid var(--border);"></div>`}</td>
+      <td><strong>${c.name}</strong></td>
+      <td style="display:flex; gap:6px;">
+        <button class="btn btn-outline btn-sm" onclick='openCategoryModal(${JSON.stringify(c).replace(/'/g, "&apos;")})'>Edit</button>
+        <button class="btn btn-outline btn-sm" onclick="deleteCategory('${c.id}')">Delete</button>
+      </td>
+    </tr>`).join('');
+}
+
+document.getElementById('addCategoryBtn').addEventListener('click', () => openCategoryModal(null));
+
+function openCategoryModal(category) {
+  categoryEditId = category ? category.id : null;
+  document.getElementById('categoryModalTitle').textContent = category ? 'Edit Category' : 'Add Category';
+  document.getElementById('cf_name').value = category ? category.name : '';
+  document.getElementById('cf_image').value = '';
+  document.getElementById('categoryModal').style.display = 'flex';
+}
+function closeCategoryModal() { document.getElementById('categoryModal').style.display = 'none'; }
+
+document.getElementById('categoryForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('categorySubmitBtn');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    let imageUrl;
+    const imageFile = document.getElementById('cf_image').files[0];
+    if (imageFile) {
+      btn.textContent = 'Uploading photo…';
+      imageUrl = await uploadImage(imageFile, 'categories');
+    }
+    const name = document.getElementById('cf_name').value.trim();
+
+    if (categoryEditId) {
+      await api.patch(`/categories/${categoryEditId}`, { name, ...(imageUrl ? { imageUrl } : {}) });
+      toast('Category updated');
+    } else {
+      await api.post('/categories', { name, imageUrl });
+      toast('Category created');
+    }
+    closeCategoryModal();
+    await loadCategoriesSettings();
+  } catch (err) { toast(err.message, 'error'); }
+  btn.disabled = false; btn.textContent = 'Save';
+});
+
+async function deleteCategory(id) {
+  if (!confirm('Delete this category? Products already using it keep their category name — this just removes it as a future option.')) return;
+  try {
+    await api.remove(`/categories/${id}`);
+    toast('Category deleted');
+    await loadCategoriesSettings();
+  } catch (err) { toast(err.message, 'error'); }
+}
 
 async function loadBranches() {
   try {

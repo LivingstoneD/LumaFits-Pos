@@ -45,7 +45,7 @@ var NAV_ITEMS = [
   { href: 'expenses.html', label: 'Expenses', roles: ['super_admin', 'manager', 'accountant'], icon: 'receipt' },
   { href: 'reports.html', label: 'Reports', roles: ['super_admin', 'manager', 'accountant'], icon: 'chart' },
   { href: 'staff.html', label: 'Staff', roles: ['super_admin', 'manager'], icon: 'badge' },
-  { href: 'settings.html', label: 'Settings', roles: ['super_admin', 'accountant'], icon: 'settings' },
+  { href: 'settings.html', label: 'Settings', roles: ['super_admin', 'accountant', 'manager'], icon: 'settings' },
 ];
 
 var ICONS = {
