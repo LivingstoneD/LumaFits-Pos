@@ -19,7 +19,19 @@ const createUser = asyncHandler(async (req, res) => {
     return failure(res, 'branchId is required for non-super-admin users', 400);
   }
 
-  const userRecord = await auth.createUser({ email, password, displayName: fullName });
+  let userRecord;
+  try {
+    userRecord = await auth.createUser({ email, password, displayName: fullName });
+  } catch (err) {
+    const messages = {
+      'auth/email-already-exists': 'An account with this email already exists.',
+      'auth/invalid-email': 'Please enter a valid email address.',
+      'auth/invalid-password': 'Password must be a string with at least 6 characters.',
+      'auth/weak-password': 'Password is too weak — please use at least 6 characters.',
+      'auth/invalid-display-name': 'Please enter a valid full name.',
+    };
+    return failure(res, messages[err.code] || `Could not create account: ${err.message}`, 400);
+  }
 
   const profile = {
     fullName,
@@ -35,8 +47,14 @@ const createUser = asyncHandler(async (req, res) => {
     createdAt: new Date().toISOString(),
   };
 
-  await db.collection(COLLECTIONS.USERS).doc(userRecord.uid).set(profile);
-  await auth.setCustomUserClaims(userRecord.uid, { role });
+  try {
+    await db.collection(COLLECTIONS.USERS).doc(userRecord.uid).set(profile);
+    await auth.setCustomUserClaims(userRecord.uid, { role });
+  } catch (err) {
+    // Roll back the Auth account so we don't leave an orphaned login with no profile.
+    await auth.deleteUser(userRecord.uid).catch(() => {});
+    throw err;
+  }
 
   await logActivity({
     userId: req.user.uid,

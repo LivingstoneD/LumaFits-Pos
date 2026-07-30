@@ -3,7 +3,7 @@ const { COLLECTIONS, ROLES } = require('../config/constants');
 const { success, failure } = require('../utils/response');
 const { asyncHandler, logActivity } = require('../middleware/errorHandler');
 
-const VALID_CATEGORIES = ['Rent', 'Transport', 'Fuel', 'Packaging', 'Salaries', 'Internet', 'Miscellaneous'];
+const VALID_CATEGORIES = ['Store Goods Purchase', 'Rent', 'Transport', 'Fuel', 'Packaging', 'Salaries', 'Internet', 'Miscellaneous'];
 
 const createExpense = asyncHandler(async (req, res) => {
   const { category, amount, description, date, branchId } = req.body;
