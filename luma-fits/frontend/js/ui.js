@@ -3,7 +3,9 @@
 // --- PWA: register service worker for installability ---
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/service-worker.js').catch(() => {});
+    navigator.serviceWorker.register('/service-worker.js')
+      .then((reg) => console.log('[PWA] Service worker registered:', reg.scope))
+      .catch((err) => console.error('[PWA] Service worker registration FAILED:', err));
   });
 }
 
@@ -11,38 +13,49 @@ var deferredInstallPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   deferredInstallPrompt = e;
-  const btn = document.getElementById('installAppBtn');
-  if (btn) btn.style.display = 'flex';
 });
 window.addEventListener('appinstalled', () => {
   deferredInstallPrompt = null;
   const btn = document.getElementById('installAppBtn');
   if (btn) btn.style.display = 'none';
 });
+
+function isRunningStandalone() {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
 async function triggerInstall() {
-  if (!deferredInstallPrompt) return;
-  deferredInstallPrompt.prompt();
-  await deferredInstallPrompt.userChoice;
-  deferredInstallPrompt = null;
+  if (deferredInstallPrompt) {
+    // Chrome/Edge/Android: real native prompt is available — use it.
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    return;
+  }
+  // No native prompt available yet (common on a fresh visit — Chrome sometimes
+  // waits for more engagement before offering it automatically) or on a
+  // browser that doesn't support one at all (iOS Safari, Firefox). Show
+  // platform-appropriate manual steps instead, so the button always works.
+  showManualInstallInstructions();
 }
 
-// iOS Safari has no install prompt API at all — detect it and show manual steps instead.
-function isIosSafari() {
+function detectPlatform() {
   const ua = window.navigator.userAgent;
-  const isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
-  const isStandalone = window.navigator.standalone === true;
-  return isIos && !isStandalone;
+  if (/iPad|iPhone|iPod/.test(ua) && !window.MSStream) return 'ios';
+  if (/Android/.test(ua)) return 'android';
+  return 'desktop';
 }
 
-function showIosInstallButtonIfNeeded() {
-  if (!isIosSafari()) return;
-  const btn = document.getElementById('installAppBtn');
-  if (!btn) return;
-  btn.style.display = 'flex';
-  btn.onclick = showIosInstallInstructions;
-}
+function showManualInstallInstructions() {
+  const platform = detectPlatform();
+  const steps = {
+    ios: `Tap the <strong>Share</strong> button
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-3px; margin:0 2px;"><path d="M12 3v13M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
+      in Safari, then choose <strong>"Add to Home Screen"</strong>.`,
+    android: `Tap the <strong>⋮ menu</strong> (top right of Chrome), then choose <strong>"Install app"</strong> or <strong>"Add to Home screen"</strong>. If you don't see that option yet, browse the site a little more and check again — Chrome sometimes needs a moment before offering it.`,
+    desktop: `Look for an <strong>install icon</strong> in your browser's address bar (usually on the right side), or open the browser menu and choose <strong>"Install Luma Fits"</strong> / <strong>"Add to Home screen"</strong>.`,
+  };
 
-function showIosInstallInstructions() {
   const el = document.createElement('div');
   el.className = 'modal-backdrop';
   el.onclick = (e) => { if (e.target === el) el.remove(); };
@@ -50,13 +63,18 @@ function showIosInstallInstructions() {
     <div class="modal" style="max-width:340px; text-align:center;">
       <h3 style="margin-bottom:14px;">Install Luma Fits</h3>
       <p style="font-size:13px; color:var(--text-muted); line-height:1.6; margin-bottom:16px;">
-        Tap the <strong>Share</strong> button
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-3px; margin:0 2px;"><path d="M12 3v13M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
-        in Safari, then choose <strong>"Add to Home Screen"</strong>.
+        ${steps[platform]}
       </p>
       <button class="btn btn-gold btn-full" onclick="this.closest('.modal-backdrop').remove()">Got it</button>
     </div>`;
   document.body.appendChild(el);
+}
+
+function showInstallButtonIfNeeded() {
+  const btn = document.getElementById('installAppBtn');
+  if (!btn) return;
+  if (isRunningStandalone()) { btn.style.display = 'none'; return; }
+  btn.style.display = 'flex';
 }
 
 function toast(message, type = 'success') {
@@ -173,7 +191,7 @@ function renderTopbar(user) {
         </div>
       </div>
       <div class="topbar-actions">
-        <button class="btn btn-gold btn-sm" id="installAppBtn" onclick="triggerInstall()" style="display:none; gap:6px;">
+        <button class="btn btn-gold btn-sm" id="installAppBtn" onclick="triggerInstall()" style="gap:6px;">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
           Install App
         </button>
@@ -204,7 +222,7 @@ function guardPage(activeHref, callback) {
       CURRENT_USER = profile;
       document.getElementById('sidebarSlot').innerHTML = renderSidebar(activeHref, profile.role);
       document.getElementById('topbarSlot').innerHTML = renderTopbar(profile);
-      showIosInstallButtonIfNeeded();
+      showInstallButtonIfNeeded();
 
       if (profile.mustChangePassword) {
         showForcedPasswordChange();
