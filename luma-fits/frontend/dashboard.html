@@ -75,19 +75,19 @@
 <script>
 guardPage('dashboard.html', async (user) => {
   document.getElementById('greeting').textContent = `Good day, ${user.fullName.split(' ')[0]}`;
-
-  try {
-    const overview = await api.get('/dashboard/overview');
+  // These requests are independent. Run them together rather than making the
+  // trend request wait for the overview request to finish.
+  const [overviewResult, trendResult] = await Promise.allSettled([
+    api.get('/dashboard/overview'), api.get('/dashboard/trend', { days: 30 })
+  ]);
+  if (overviewResult.status === 'fulfilled') {
+    const overview = overviewResult.value;
     renderStatCards(overview, user.role);
     renderTopSalespersons(overview.topSalespersons);
     renderAttention(overview);
     renderProductChart(overview.topProducts);
-  } catch (err) { toast(err.message, 'error'); }
-
-  try {
-    const trend = await api.get('/dashboard/trend', { days: 30 });
-    renderTrendChart(trend);
-  } catch (err) { /* non-fatal */ }
+  } else { toast(overviewResult.reason.message, 'error'); }
+  if (trendResult.status === 'fulfilled') renderTrendChart(trendResult.value);
 });
 
 function renderStatCards(o, role) {
@@ -139,6 +139,7 @@ function renderAttention(o) {
 
 function renderTrendChart(series) {
   const ctx = document.getElementById('trendChart');
+  if (typeof window.Chart === 'undefined') { ctx.parentElement.innerHTML = '<p style="padding:24px;color:var(--text-muted);font-size:13px;">Trend chart is temporarily unavailable. Your dashboard figures are still loaded.</p>'; return; }
   const hasProfitData = series.some((s) => s.profit !== undefined);
   const datasets = [
     { label: 'Revenue', data: series.map((s) => s.revenue), borderColor: '#c9a24b', backgroundColor: 'rgba(201,162,75,0.12)', fill: true, tension: 0.35 },
@@ -160,6 +161,7 @@ function renderTrendChart(series) {
 
 function renderProductChart(products) {
   const ctx = document.getElementById('productChart');
+  if (typeof window.Chart === 'undefined') { ctx.parentElement.innerHTML = '<p style="padding:24px;color:var(--text-muted);font-size:13px;">Product chart is temporarily unavailable. Your dashboard figures are still loaded.</p>'; return; }
   new Chart(ctx, {
     type: 'bar',
     data: {

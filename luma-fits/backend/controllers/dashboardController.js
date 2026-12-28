@@ -19,7 +19,17 @@ const getOverview = asyncHandler(async (req, res) => {
 
   let salesQuery = db.collection(COLLECTIONS.SALES);
   if (branchId) salesQuery = salesQuery.where('branchId', '==', branchId);
-  const salesSnap = await salesQuery.get();
+  let expensesQuery = db.collection(COLLECTIONS.EXPENSES);
+  if (branchId) expensesQuery = expensesQuery.where('branchId', '==', branchId);
+  let productsQuery = db.collection(COLLECTIONS.PRODUCTS).where('active', '==', true);
+  if (branchId) productsQuery = productsQuery.where('branchId', '==', branchId);
+  let withdrawalsQuery = db.collection(COLLECTIONS.WITHDRAWALS).where('status', '==', 'pending');
+  if (branchId) withdrawalsQuery = withdrawalsQuery.where('branchId', '==', branchId);
+
+  // Firestore reads are independent; parallel execution reduces total wait time.
+  const [salesSnap, expensesSnap, productsSnap, pendingWithdrawalsSnap] = await Promise.all([
+    salesQuery.get(), expensesQuery.get(), productsQuery.get(), withdrawalsQuery.get()
+  ]);
   const sales = salesSnap.docs.map((d) => d.data()).filter((s) => !['cancelled', 'returned'].includes(s.deliveryStatus));
 
   const sumSince = (period) => sales
@@ -33,16 +43,10 @@ const getOverview = asyncHandler(async (req, res) => {
 
   const grossProfit = sales.reduce((s, sale) => s + sale.grossProfit, 0);
 
-  let expensesQuery = db.collection(COLLECTIONS.EXPENSES);
-  if (branchId) expensesQuery = expensesQuery.where('branchId', '==', branchId);
-  const expensesSnap = await expensesQuery.get();
   const totalExpenses = expensesSnap.docs.reduce((s, d) => s + d.data().amount, 0);
 
   const netProfit = grossProfit - totalExpenses;
 
-  let productsQuery = db.collection(COLLECTIONS.PRODUCTS).where('active', '==', true);
-  if (branchId) productsQuery = productsQuery.where('branchId', '==', branchId);
-  const productsSnap = await productsQuery.get();
   let stockValue = 0, lowStock = 0;
   productsSnap.docs.forEach((d) => {
     const p = d.data();
@@ -51,10 +55,6 @@ const getOverview = asyncHandler(async (req, res) => {
   });
 
   const pendingDeliveries = sales.filter((s) => s.deliveryStatus === 'pending_delivery').length;
-
-  let withdrawalsQuery = db.collection(COLLECTIONS.WITHDRAWALS).where('status', '==', 'pending');
-  if (branchId) withdrawalsQuery = withdrawalsQuery.where('branchId', '==', branchId);
-  const pendingWithdrawalsSnap = await withdrawalsQuery.get();
 
   // Top products
   const productTotals = {};
