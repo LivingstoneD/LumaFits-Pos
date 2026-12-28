@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sales — Luma Fits</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#14110f">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Luma Fits">
+<link rel="stylesheet" href="css/style.css">
+<style>
+  .pos-grid { display: grid; grid-template-columns: 1fr 380px; gap: 20px; align-items: start; }
+  .offline-status { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:10px 14px; margin:0 0 16px; border:1px solid var(--border); border-radius:12px; background:var(--surface); font-size:12.5px; }
+  .offline-status .status-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--success); margin-right:7px; }
+  .offline-status.is-offline { border-color:var(--warn); background:var(--gold-soft); }
+  .offline-status.is-offline .status-dot { background:var(--warn); }
+  .offline-status .status-copy { flex:1; min-width:180px; }
+  @media (max-width: 960px) { .pos-grid { grid-template-columns: 1fr; } }
+
+  .product-pick {
+    border: 1px solid var(--border); border-radius: 14px; padding: 12px; cursor: pointer;
+    background: var(--surface); position: relative;
+    transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+  }
+  .product-pick:hover { border-color: var(--gold); transform: translateY(-2px); box-shadow: 0 8px 20px rgba(20,17,15,0.08); }
+  .product-pick:active { transform: translateY(0); }
+  .product-pick .name { font-size: 13.5px; font-weight: 600; padding-right: 60px; }
+  .product-pick .meta { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+  .avail-badge { position: absolute; top: 10px; right: 10px; font-size: 9.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; padding: 3px 7px; border-radius: 999px; }
+  .avail-badge.in-store { background: rgba(63,125,79,0.14); color: var(--success); }
+  .avail-badge.pre-order { background: rgba(184,135,58,0.16); color: var(--warn); }
+
+  .cart-line { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .qty-ctrl { display: flex; align-items: center; gap: 8px; }
+  .qty-ctrl button { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); transition: background .12s ease; }
+  .qty-ctrl button:active { background: var(--gold-soft); }
+
+  /* Category grid: 4 columns desktop, 3 columns mobile — 12 per page either way */
+  .category-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .category-card {
+    border: 1px solid var(--border); border-radius: 16px; overflow: hidden; cursor: pointer;
+    background: var(--surface); transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+  }
+  .category-card:hover { border-color: var(--gold); transform: translateY(-3px); box-shadow: 0 10px 24px rgba(20,17,15,0.1); }
+  .category-card:active { transform: translateY(0); }
+  .category-card-img { width: 100%; aspect-ratio: 4/3; object-fit: cover; display: block; background: var(--bg); }
+  .category-card-img.placeholder {
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-display); font-size: 32px; color: var(--gold-deep); font-weight: 600;
+    background: linear-gradient(135deg, var(--gold-soft), var(--bg) 70%);
+    aspect-ratio: 4/3;
+  }
+  .category-card-name { font-size: 13px; font-weight: 600; padding: 10px 10px 2px; }
+  .category-card-count { font-size: 10.5px; color: var(--text-muted); padding: 0 10px 10px; }
+
+  .cat-pagination { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 18px; }
+  .cat-pagination button { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); display: flex; align-items: center; justify-content: center; }
+  .cat-pagination button:disabled { opacity: .35; cursor: not-allowed; }
+  .cat-pagination button:not(:disabled):hover { border-color: var(--gold); }
+  .cat-pagination .page-label { font-size: 12px; color: var(--text-muted); font-family: var(--font-mono); }
+
+  .product-pick .thumb-img { width: 100%; aspect-ratio: 1/1; object-fit: cover; border-radius: 10px; margin-bottom: 8px; background: var(--bg); }
+  .product-pick .thumb-placeholder { width: 100%; aspect-ratio: 1/1; border-radius: 10px; margin-bottom: 8px; background: var(--bg); display: flex; align-items: center; justify-content: center; color: var(--slate-light); font-size: 11px; }
+
+  .product-picker-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+
+  @media (max-width: 600px) {
+    .category-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .product-picker-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 10px !important; }
+    .product-pick { padding: 10px; border-radius: 12px; }
+    .category-card-name { font-size: 12px; padding: 8px 8px 1px; }
+    .category-card-count { font-size: 10px; padding: 0 8px 8px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+  <div id="sidebarSlot"></div>
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-header">
+        <div>
+          <div class="eyebrow">Point of Sale</div>
+          <h1>New Sale</h1>
+          <p>Scan, search, or tap a product to add it to the cart.</p>
+        </div>
+        <button class="btn btn-outline" id="scanBtnPos">📷 Scan barcode</button>
+      </div>
+
+      <div id="offlineStatusBar" class="offline-status" role="status" aria-live="polite">
+        <div class="status-copy"><span class="status-dot"></span><strong id="connectionStatus">Checking connection…</strong><div id="offlineQueueSummary" style="color:var(--text-muted); margin-top:3px;">Offline sales will be saved on this device until they can synchronize.</div></div>
+        <button class="btn btn-outline btn-sm" id="syncPendingBtn" type="button">Sync pending sales</button>
+      </div>
+
+      <div class="pos-grid">
+        <div class="card">
+          <input id="posSearch" placeholder="Search products by name, SKU or barcode…" style="width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); margin-bottom:14px; font-size:16px;">
+
+          <div id="categoryView">
+            <div class="category-grid" id="categoryCards"></div>
+            <div class="cat-pagination" id="categoryPagination" style="display:none;">
+              <button id="catPrevBtn" aria-label="Previous page">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+              <span class="page-label" id="catPageLabel">1 / 1</span>
+              <button id="catNextBtn" aria-label="Next page">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="productsView" style="display:none;">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
+              <button class="btn btn-outline btn-sm" onclick="backToCategories()">← All Categories</button>
+              <h3 id="activeCategoryTitle" style="font-size:15px;"></h3>
+            </div>
+            <div id="productPicker" class="product-picker-grid"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="font-size:15px; margin-bottom:12px;">Cart</h3>
+          <div id="cartLines"><p style="color:var(--text-muted); font-size:13px;">Cart is empty.</p></div>
+          <hr class="seam">
+
+          <div class="field">
+            <label>Customer (optional)</label>
+            <select id="customerSelect"><option value="">Walk-in customer</option></select>
+          </div>
+          <div class="grid grid-2">
+            <div class="field"><label>Discount</label><input id="discountInput" type="number" min="0" value="0"></div>
+            <div class="field"><label>Tax</label><input id="taxInput" type="number" min="0" value="0"></div>
+          </div>
+          <div class="field">
+            <label>Delivery status</label>
+            <select id="deliveryStatus">
+              <option value="picked_up">Picked up (commission earned now)</option>
+              <option value="pending_delivery">Pending delivery (commission on delivery)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Payment method</label>
+            <select id="paymentMethod">
+              <option value="cash">Cash</option>
+              <option value="pos">POS</option>
+              <option value="transfer">Transfer</option>
+              <option value="qr">QR Code Payment</option>
+            </select>
+          </div>
+          <div id="transferInfoBox" style="display:none; background:var(--bg); border:1px dashed var(--gold); border-radius:8px; padding:12px; margin-bottom:16px; font-size:12.5px;">
+            <strong>Pay to:</strong>
+            <div id="transferInfoContent" style="margin-top:4px; color:var(--text-muted);">Loading account details…</div>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; font-size:14px; padding:10px 0;">
+            <span>Subtotal</span><strong id="subtotalDisplay">₦0</strong>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:16px; font-family:var(--font-display); padding:6px 0 16px;">
+            <span>Total</span><strong id="totalDisplay">₦0</strong>
+          </div>
+
+          <button class="btn btn-gold btn-full" id="checkoutBtn" disabled>Complete Sale</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="scanModal" style="display:none;">
+  <div class="modal">
+    <h3 style="margin-bottom:16px;">Scan Barcode</h3>
+    <div id="reader" style="width:100%;"></div>
+    <button class="btn btn-outline btn-full" style="margin-top:14px;" onclick="closeScanModal()">Close</button>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="receiptModal" style="display:none;">
+  <div class="modal" style="max-width:380px;">
+    <div id="receiptPrintArea" style="font-size:13px;">
+      <div style="text-align:center; margin-bottom:14px;">
+        <img id="receiptLogo" src="" style="max-height:50px; display:none; margin:0 auto 8px;">
+        <div style="font-family:var(--font-display); font-size:19px;" id="receiptStoreName">Luma Fits</div>
+        <div style="color:var(--text-muted); font-size:11.5px;" id="receiptStoreAddress"></div>
+      </div>
+      <hr class="seam">
+      <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--text-muted); margin-bottom:10px;">
+        <span id="receiptNumber"></span>
+        <span id="receiptDateTime"></span>
+      </div>
+      <div id="receiptSyncStatus" style="display:none; border:1px dashed var(--warn); border-radius:8px; padding:8px; font-size:11px; margin-bottom:10px;"></div>
+      <div style="font-size:11.5px; margin-bottom:10px;">
+        <div><strong>Customer:</strong> <span id="receiptCustomer">Walk-in customer</span></div>
+        <div><strong>Sold by:</strong> <span id="receiptSalesperson"></span></div>
+      </div>
+      <hr class="seam">
+      <table style="width:100%; font-size:12px; margin:10px 0;">
+        <tbody id="receiptItemsBody"></tbody>
+      </table>
+      <hr class="seam">
+      <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Subtotal</span><span id="receiptSubtotal"></span></div>
+      <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Discount</span><span id="receiptDiscount"></span></div>
+      <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Tax</span><span id="receiptTax"></span></div>
+      <div style="display:flex; justify-content:space-between; font-family:var(--font-display); font-size:17px; padding:8px 0;"><span>Total</span><span id="receiptTotal"></span></div>
+      <div style="font-size:11.5px; color:var(--text-muted);">Payment: <span id="receiptPaymentMethod"></span></div>
+      <div style="text-align:center; margin-top:16px; font-size:11px; color:var(--text-muted);">Thank you for shopping with us.</div>
+    </div>
+    <div style="display:flex; gap:10px; margin-top:20px;">
+      <button class="btn btn-outline btn-full" onclick="printReceipt()">Print</button>
+      <button class="btn btn-gold btn-full" onclick="closeReceiptModal()">New Sale</button>
+    </div>
+  </div>
+</div>
+
+<style>
+@media print {
+  body * { visibility: hidden; }
+  #receiptPrintArea, #receiptPrintArea * { visibility: visible; }
+  #receiptPrintArea { position: absolute; top: 0; left: 0; width: 100%; }
+}
+</style>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/offline-store.js"></script>
+<script src="js/ui.js"></script>
+<script>
+var products = [];
+var cart = []; // { productId, name, sellingPrice, quantity, maxQuantity }
+var storeSettings = null;
+var categories = [];
+var currentCategory = null;
+var backendAvailable = null;
+
+guardPage('sales.html', async () => {
+  await loadProducts();
+  await loadCategoriesForPos();
+  await loadCustomers();
+  await loadStoreSettings();
+  await refreshOfflineStatus();
+  if (navigator.onLine) syncPendingOfflineSales();
+});
+
+var CATEGORIES_PER_PAGE = 12; // 3x4 on mobile, 4x3 on desktop
+var categoryPage = 0;
+
+function offlineScope() {
+  const uid = CURRENT_USER && CURRENT_USER.uid ? CURRENT_USER.uid : 'unknown-user';
+  const branch = CURRENT_USER && CURRENT_USER.branchId ? CURRENT_USER.branchId : 'all-branches';
+  return `${uid}:${branch}`;
+}
+
+async function loadCategoriesForPos() {
+  try {
+    categories = await api.get('/categories');
+    if (window.LumaOfflineStore && CURRENT_USER) {
+      try { await LumaOfflineStore.putCache('categoryCaches', offlineScope(), categories); } catch (cacheError) { console.warn('Category cache unavailable:', cacheError); }
+    }
+    categoryPage = 0;
+    renderCategoryCards();
+  } catch (err) {
+    try { categories = (window.LumaOfflineStore && CURRENT_USER && await LumaOfflineStore.getCache('categoryCaches', offlineScope())) || []; }
+    catch (_) { categories = []; }
+    categoryPage = 0;
+    renderCategoryCards();
+    if (!categories.length && navigator.onLine) toast(err.message, 'error');
+  }
+}
+
+function renderCategoryCards() {
+  const el = document.getElementById('categoryCards');
+  const paginationEl = document.getElementById('categoryPagination');
+
+  if (!categories.length) {
+    el.innerHTML = '<p style="color:var(--text-muted); font-size:13px; grid-column:1/-1;">No categories yet — an admin or manager can add some from the Inventory page.</p>';
+    paginationEl.style.display = 'none';
+    return;
+  }
+
+  const totalPages = Math.max(1, Math.ceil(categories.length / CATEGORIES_PER_PAGE));
+  categoryPage = Math.min(categoryPage, totalPages - 1);
+  const start = categoryPage * CATEGORIES_PER_PAGE;
+  const pageItems = categories.slice(start, start + CATEGORIES_PER_PAGE);
+
+  el.innerHTML = pageItems.map((c) => {
+    const count = products.filter((p) => p.category === c.name).length;
+    return `
+    <div class="category-card" onclick="openCategory('${c.name.replace(/'/g, "\\'")}')">
+      ${c.imageUrl
+        ? `<img src="${c.imageUrl}" class="category-card-img">`
+        : `<div class="category-card-img placeholder">${c.name.charAt(0).toUpperCase()}</div>`}
+      <div class="category-card-name">${c.name}</div>
+      <div class="category-card-count">${count} item${count === 1 ? '' : 's'}</div>
+    </div>`;
+  }).join('');
+
+  if (categories.length > CATEGORIES_PER_PAGE) {
+    paginationEl.style.display = 'flex';
+    document.getElementById('catPageLabel').textContent = `${categoryPage + 1} / ${totalPages}`;
+    document.getElementById('catPrevBtn').disabled = categoryPage === 0;
+    document.getElementById('catNextBtn').disabled = categoryPage >= totalPages - 1;
+  } else {
+    paginationEl.style.display = 'none';
+  }
+}
+
+document.getElementById('catPrevBtn').addEventListener('click', () => {
+  if (categoryPage > 0) { categoryPage -= 1; renderCategoryCards(); }
+});
+document.getElementById('catNextBtn').addEventListener('click', () => {
+  categoryPage += 1; renderCategoryCards();
+});
+
+function openCategory(name) {
+  currentCategory = name;
+  document.getElementById('categoryView').style.display = 'none';
+  document.getElementById('productsView').style.display = 'block';
+  document.getElementById('activeCategoryTitle').textContent = name;
+  renderPicker(products.filter((p) => p.category === name));
+}
+
+function backToCategories() {
+  currentCategory = null;
+  document.getElementById('posSearch').value = '';
+  document.getElementById('productsView').style.display = 'none';
+  document.getElementById('categoryView').style.display = 'block';
+  renderCategoryCards();
+}
+
+async function loadStoreSettings() {
+  try {
+    storeSettings = await api.get('/settings/store');
+    if (window.LumaOfflineStore && CURRENT_USER) {
+      try { await LumaOfflineStore.putCache('settingsCaches', offlineScope(), storeSettings); } catch (cacheError) { console.warn('Settings cache unavailable:', cacheError); }
+    }
+  } catch (err) {
+    try { storeSettings = (window.LumaOfflineStore && CURRENT_USER && await LumaOfflineStore.getCache('settingsCaches', offlineScope())) || null; }
+    catch (_) { storeSettings = null; }
+  }
+}
+
+document.getElementById('paymentMethod').addEventListener('change', (e) => {
+  const box = document.getElementById('transferInfoBox');
+  if (e.target.value === 'transfer') {
+    box.style.display = 'block';
+    const content = document.getElementById('transferInfoContent');
+    if (storeSettings && storeSettings.accountNumber) {
+      content.innerHTML = `${storeSettings.bankName || ''}<br>${storeSettings.accountNumber} — ${storeSettings.accountName || ''}`;
+    } else {
+      content.textContent = 'No store account has been set up yet. Ask your admin to add one in Settings.';
+    }
+  } else {
+    box.style.display = 'none';
+  }
+});
+
+async function loadProducts() {
+  try {
+    products = await api.get('/products');
+    backendAvailable = true;
+    if (window.LumaOfflineStore && CURRENT_USER) {
+      try { products = await LumaOfflineStore.saveProductCache(offlineScope(), products); } catch (cacheError) { console.warn('Product cache unavailable:', cacheError); }
+    }
+  } catch (err) {
+    backendAvailable = false;
+    let cached = null;
+    try { cached = window.LumaOfflineStore && CURRENT_USER ? await LumaOfflineStore.getProductCache(offlineScope()) : null; }
+    catch (_) { cached = null; }
+    if (Array.isArray(cached) && cached.length) {
+      products = cached;
+      setOfflineStatus(true, navigator.onLine ? 'The POS server is unreachable; using the last cached product list.' : 'Offline mode: using the last cached product list.');
+    } else {
+      products = [];
+      if (navigator.onLine) toast(err.message, 'error');
+    }
+  }
+}
+
+async function loadCustomers() {
+  try {
+    const customers = await api.get('/customers');
+    const sel = document.getElementById('customerSelect');
+    sel.innerHTML = '<option value="">Walk-in customer</option>' +
+      customers.map((c) => `<option value="${c.id}">${c.fullName} — ${c.phone}</option>`).join('');
+  } catch (err) { /* non-fatal */ }
+}
+
+function renderPicker(list) {
+  const el = document.getElementById('productPicker');
+  if (!list.length) { el.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">No products found.</p>'; return; }
+  el.innerHTML = list.map((p) => {
+    const avail = p.availability || (p.quantity > 0 ? 'in_store' : 'pre_order');
+    const isPreOrder = avail === 'pre_order';
+    return `
+    <div class="product-pick" onclick="addToCart('${p.id}')">
+      <span class="avail-badge ${isPreOrder ? 'pre-order' : 'in-store'}">${isPreOrder ? 'Pre-order' : 'In Store'}</span>
+      ${p.imageUrl ? `<img src="${p.imageUrl}" class="thumb-img">` : `<div class="thumb-placeholder">No photo</div>`}
+      <div class="name">${p.name}</div>
+      <div class="meta">${p.size || ''} ${p.colour || ''} · ${formatCurrency(p.sellingPrice)}</div>
+      <div class="meta">${p.quantity > 0 ? `${p.quantity} in stock` : (isPreOrder ? 'Made/sourced to order' : 'Out of stock')}</div>
+    </div>`;
+  }).join('');
+}
+
+document.getElementById('posSearch').addEventListener('input', (e) => {
+  const q = e.target.value.toLowerCase().trim();
+  if (!q) {
+    if (currentCategory) { openCategory(currentCategory); } else { backToCategories(); }
+    return;
+  }
+  document.getElementById('categoryView').style.display = 'none';
+  document.getElementById('productsView').style.display = 'block';
+  document.getElementById('activeCategoryTitle').textContent = 'Search results';
+  renderPicker(products.filter((p) => String(p.name || '').toLowerCase().includes(q) || String(p.sku || '').toLowerCase().includes(q) || String(p.barcode || '').toLowerCase().includes(q)));
+});
+
+function addToCart(productId) {
+  const p = products.find((x) => x.id === productId);
+  if (!p) return;
+  const isPreOrder = (p.availability || (p.quantity > 0 ? 'in_store' : 'pre_order')) === 'pre_order';
+
+  if (!isPreOrder && p.quantity < 1) { toast('This product is out of stock', 'error'); return; }
+
+  const existing = cart.find((l) => l.productId === productId);
+  if (existing) {
+    if (!isPreOrder && existing.quantity >= p.quantity) { toast('No more stock available', 'error'); return; }
+    existing.quantity += 1;
+  } else {
+    cart.push({ productId, name: p.name, sellingPrice: p.sellingPrice, quantity: 1, maxQuantity: isPreOrder ? Infinity : p.quantity, isPreOrder });
+  }
+  if (isPreOrder && p.quantity < (existing ? existing.quantity : 1)) {
+    toast(`${p.name} will be sold as a pre-order — delivery will be marked pending`, 'success');
+  }
+  renderCart();
+}
+
+function changeQty(productId, delta) {
+  const line = cart.find((l) => l.productId === productId);
+  if (!line) return;
+  line.quantity += delta;
+  if (line.quantity <= 0) cart = cart.filter((l) => l.productId !== productId);
+  else if (line.quantity > line.maxQuantity) { toast('No more stock available', 'error'); line.quantity = line.maxQuantity; }
+  renderCart();
+}
+
+function renderCart() {
+  const el = document.getElementById('cartLines');
+  const btn = document.getElementById('checkoutBtn');
+  if (!cart.length) {
+    el.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">Cart is empty.</p>';
+    btn.disabled = true;
+  } else {
+    el.innerHTML = cart.map((l) => `
+      <div class="cart-line">
+        <div>
+          <div style="font-weight:600;">${l.name}</div>
+          <div style="color:var(--text-muted); font-size:11.5px;">${formatCurrency(l.sellingPrice)} each</div>
+        </div>
+        <div class="qty-ctrl">
+          <button onclick="changeQty('${l.productId}',-1)">–</button>
+          <span>${l.quantity}</span>
+          <button onclick="changeQty('${l.productId}',1)">+</button>
+        </div>
+      </div>`).join('');
+    btn.disabled = false;
+  }
+  updateTotals();
+}
+
+function updateTotals() {
+  const subtotal = cart.reduce((s, l) => s + l.sellingPrice * l.quantity, 0);
+  const discount = Number(document.getElementById('discountInput').value) || 0;
+  const tax = Number(document.getElementById('taxInput').value) || 0;
+  const total = Math.max(0, subtotal - discount + tax);
+  document.getElementById('subtotalDisplay').textContent = formatCurrency(subtotal);
+  document.getElementById('totalDisplay').textContent = formatCurrency(total);
+}
+document.getElementById('discountInput').addEventListener('input', updateTotals);
+document.getElementById('taxInput').addEventListener('input', updateTotals);
+
+document.getElementById('checkoutBtn').addEventListener('click', async () => {
+  if (!cart.length) return;
+  const subtotal = cart.reduce((s, l) => s + Number(l.sellingPrice) * Number(l.quantity), 0);
+  const discount = Number(document.getElementById('discountInput').value);
+  const tax = Number(document.getElementById('taxInput').value);
+  const total = Math.max(0, subtotal - discount + tax);
+  const btn = document.getElementById('checkoutBtn');
+
+  if (!Number.isFinite(discount) || discount < 0 || discount > subtotal || !Number.isFinite(tax) || tax < 0) {
+    toast('Enter a valid discount and tax. Discount cannot exceed the subtotal.', 'error');
+    return;
+  }
+  if (!CURRENT_USER || !CURRENT_USER.uid) {
+    toast('Your user profile is not ready. Reconnect and sign in again.', 'error');
+    return;
+  }
+
+  const customerSelect = document.getElementById('customerSelect');
+  const customerLabel = customerSelect.options[customerSelect.selectedIndex]?.text || 'Walk-in customer';
+  const paymentMethod = document.getElementById('paymentMethod').value;
+  const paymentMethodLabel = document.getElementById('paymentMethod').options[document.getElementById('paymentMethod').selectedIndex]?.text || paymentMethod;
+  const checkoutPayload = {
+    clientCreatedAt: new Date().toISOString(),
+    items: cart.map((l) => ({ productId: l.productId, quantity: l.quantity })),
+    priceSnapshot: cart.map((l) => ({ productId: l.productId, sellingPrice: Number(l.sellingPrice) })),
+    customerId: customerSelect.value || undefined,
+    discount, tax,
+    deliveryStatus: document.getElementById('deliveryStatus').value,
+    payments: [{ method: paymentMethod, amount: Math.round(total * 100) / 100 }],
+  };
+  const signaturePayload = { ...checkoutPayload };
+  delete signaturePayload.clientCreatedAt;
+  const checkoutSignature = JSON.stringify(signaturePayload);
+  let pendingCheckout = window.__lumaFitsPendingCheckout || null;
+  try { pendingCheckout = JSON.parse(localStorage.getItem('lumaFitsPendingCheckout') || 'null') || pendingCheckout; } catch (_) {}
+  if (!pendingCheckout || pendingCheckout.signature !== checkoutSignature || !pendingCheckout.key) {
+    const randomPart = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+    pendingCheckout = { signature: checkoutSignature, key: `lf-${randomPart}` };
+    window.__lumaFitsPendingCheckout = pendingCheckout;
+    try { localStorage.setItem('lumaFitsPendingCheckout', JSON.stringify(pendingCheckout)); } catch (_) {}
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Processing…';
+  try {
+    let sale;
+    let queuedOffline = false;
+    if (!navigator.onLine) {
+      sale = await queueOfflineCheckout(checkoutPayload, pendingCheckout.key, customerLabel, paymentMethodLabel, subtotal, discount, tax, total);
+      queuedOffline = true;
+    } else {
+      try {
+        sale = await api.post('/sales', checkoutPayload, { idempotencyKey: pendingCheckout.key });
+      } catch (err) {
+        const isNetworkFailure = err && (err.name === 'TypeError' || !navigator.onLine || /network|fetch failed|failed to fetch|load failed/i.test(err.message || ''));
+        if (!isNetworkFailure) throw err;
+        sale = await queueOfflineCheckout(checkoutPayload, pendingCheckout.key, customerLabel, paymentMethodLabel, subtotal, discount, tax, total);
+        queuedOffline = true;
+      }
+    }
+
+    if (!queuedOffline) {
+      window.__lumaFitsPendingCheckout = null;
+      try { localStorage.removeItem('lumaFitsPendingCheckout'); } catch (_) {}
+      populateReceipt(sale, customerLabel, paymentMethodLabel, false);
+      document.getElementById('receiptModal').style.display = 'flex';
+      cart = [];
+      renderCart();
+      await loadProducts();
+      renderCategoryCards();
+      if (currentCategory) renderPicker(products.filter((p) => p.category === currentCategory));
+      await refreshOfflineStatus();
+    } else {
+      window.__lumaFitsPendingCheckout = null;
+      try { localStorage.removeItem('lumaFitsPendingCheckout'); } catch (_) {}
+      populateReceipt(sale, customerLabel, paymentMethodLabel, true);
+      document.getElementById('receiptModal').style.display = 'flex';
+      cart = [];
+      renderCart();
+      await refreshOfflineStatus();
+      toast('Sale saved on this device. It is not yet recorded on the central server.', 'success');
+    }
+  } catch (err) {
+    toast(err.message || 'Checkout failed. Your cart has been kept.', 'error');
+  } finally {
+    btn.disabled = !cart.length;
+    btn.textContent = 'Complete Sale';
+  }
+});
+
+async function queueOfflineCheckout(payload, idempotencyKey, customerLabel, paymentMethodLabel, subtotal, discount, tax, total) {
+  if (!window.LumaOfflineStore) throw new Error('Offline storage is unavailable in this browser. Reconnect before completing this sale.');
+  if (payload.payments.some((payment) => payment.method !== 'cash')) {
+    throw new Error('Offline checkout currently supports cash sales only. Reconnect before recording POS, transfer, or QR payments so the payment can be verified.');
+  }
+  if (!CURRENT_USER.branchId) throw new Error('Offline checkout requires a user assigned to a specific branch. Ask an administrator to assign your branch before using offline mode.');
+  const currentProductMap = new Map(products.map((p) => [p.id, p]));
+  for (const item of payload.items) {
+    const product = currentProductMap.get(item.productId);
+    if (!product) throw new Error('A product is not available in the cached catalogue. Reconnect and refresh products before selling it.');
+    if (product.branchId !== CURRENT_USER.branchId) throw new Error('This cached product is not verified for your assigned branch. Offline sale was blocked.');
+    if (product.availability !== 'pre_order' && Number(product.quantity) < Number(item.quantity)) {
+      throw new Error(`Cached stock is insufficient for ${product.name}. Reconnect to refresh stock before continuing.`);
+    }
+  }
+
+  const id = `offline-${(window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+  const createdAt = new Date().toISOString();
+  const localItems = payload.items.map((item) => {
+    const p = currentProductMap.get(item.productId);
+    return {
+      productId: p.id, name: p.name, sku: p.sku || '', quantity: item.quantity,
+      unitPrice: Number(p.sellingPrice), lineTotal: Number(p.sellingPrice) * item.quantity,
+      lineCost: Number(p.costPrice || 0) * item.quantity, commission: 0,
+    };
+  });
+  const localSale = {
+    id, receiptNumber: `OFFLINE-${new Date().toISOString().slice(0,10).replace(/-/g,'')}-${id.slice(-6).toUpperCase()}`,
+    items: localItems, subtotal, discount, tax, total,
+    payments: payload.payments, customerId: payload.customerId || null,
+    salespersonId: CURRENT_USER.uid, salespersonName: CURRENT_USER.fullName || CURRENT_USER.email || 'Staff',
+    branchId: CURRENT_USER.branchId, deliveryStatus: payload.deliveryStatus,
+    createdAt, provisionalReceipt: true,
+  };
+  const record = await LumaOfflineStore.enqueueSaleWithStock({
+    id, userUid: CURRENT_USER.uid, branchId: CURRENT_USER.branchId,
+    idempotencyKey, payload, localSale, customerLabel, paymentMethodLabel,
+    createdAt, clientVersion: 'offline-v1',
+  }, offlineScope(), payload.items);
+  for (const item of payload.items) {
+    const product = currentProductMap.get(item.productId);
+    if (product) product.quantity = Math.max(0, Number(product.quantity || 0) - Number(item.quantity));
+  }
+  renderCategoryCards();
+  if (currentCategory) renderPicker(products.filter((p) => p.category === currentCategory));
+  return record.localSale;
+}
+
+function populateReceipt(sale, customerLabel, paymentMethodLabel, isOffline = false) {
+  if (storeSettings) {
+    document.getElementById('receiptStoreName').textContent = storeSettings.storeName || 'Luma Fits';
+    document.getElementById('receiptStoreAddress').textContent = storeSettings.storeAddress || '';
+    if (storeSettings.logoUrl) {
+      document.getElementById('receiptLogo').src = storeSettings.logoUrl;
+      document.getElementById('receiptLogo').style.display = 'inline-block';
+    }
+  }
+  document.getElementById('receiptNumber').textContent = sale.receiptNumber;
+  const syncStatus = document.getElementById('receiptSyncStatus');
+  if (syncStatus) {
+    syncStatus.style.display = isOffline ? 'block' : 'none';
+    syncStatus.textContent = isOffline ? 'OFFLINE SALE — PROVISIONAL RECEIPT. This transaction is stored on this device and is not yet confirmed by the central server. Keep this receipt until synchronization completes.' : '';
+  }
+  document.getElementById('receiptDateTime').textContent = new Date(sale.createdAt).toLocaleString();
+  document.getElementById('receiptCustomer').textContent = customerLabel;
+  document.getElementById('receiptSalesperson').textContent = sale.salespersonName;
+  document.getElementById('receiptItemsBody').innerHTML = sale.items.map((i) => `
+    <tr>
+      <td style="padding:3px 0;">${i.name} × ${i.quantity}</td>
+      <td style="text-align:right; padding:3px 0;">${formatCurrency(i.lineTotal)}</td>
+    </tr>`).join('');
+  document.getElementById('receiptSubtotal').textContent = formatCurrency(sale.subtotal);
+  document.getElementById('receiptDiscount').textContent = formatCurrency(sale.discount);
+  document.getElementById('receiptTax').textContent = formatCurrency(sale.tax);
+  document.getElementById('receiptTotal').textContent = formatCurrency(sale.total);
+  document.getElementById('receiptPaymentMethod').textContent = paymentMethodLabel;
+}
+
+function printReceipt() { window.print(); }
+function closeReceiptModal() { document.getElementById('receiptModal').style.display = 'none'; }
+
+function setOfflineStatus(isOffline, message) {
+  const bar = document.getElementById('offlineStatusBar');
+  const label = document.getElementById('connectionStatus');
+  if (!bar || !label) return;
+  bar.classList.toggle('is-offline', !!isOffline);
+  label.textContent = isOffline ? 'Offline mode' : 'Online';
+  if (message) document.getElementById('offlineQueueSummary').textContent = message;
+}
+
+async function refreshOfflineStatus() {
+  setOfflineStatus(!navigator.onLine || backendAvailable === false, (!navigator.onLine || backendAvailable === false) ? 'Offline or server-unavailable mode. Use the cached catalogue and review pending sales before closing this device.' : 'The POS server is reachable. Offline sales will synchronize when possible.');
+  if (!window.LumaOfflineStore || !CURRENT_USER) return;
+  try {
+    const sales = await LumaOfflineStore.listSales(CURRENT_USER.uid);
+    const pending = sales.filter((s) => s.status === 'pending').length;
+    const attention = sales.filter((s) => s.status === 'needs_attention').length;
+    const synced = sales.filter((s) => s.status === 'synced').length;
+    let summary = `${pending} pending synchronization · ${attention} need attention · ${synced} synchronized on this device.`;
+    if (!navigator.onLine) summary = `No internet connection. ${summary}`;
+    document.getElementById('offlineQueueSummary').textContent = summary;
+    const button = document.getElementById('syncPendingBtn');
+    button.disabled = !navigator.onLine || pending === 0;
+    button.textContent = pending ? `Sync pending sales (${pending})` : 'Sync pending sales';
+  } catch (err) {
+    document.getElementById('offlineQueueSummary').textContent = 'Offline storage is unavailable. Do not use offline checkout on this device.';
+    document.getElementById('syncPendingBtn').disabled = true;
+  }
+}
+
+async function syncPendingOfflineSales() {
+  if (!navigator.onLine) { toast('Reconnect to the internet before synchronizing sales.', 'error'); return; }
+  if (!window.LumaOfflineStore || !CURRENT_USER) return;
+  const button = document.getElementById('syncPendingBtn');
+  button.disabled = true;
+  button.textContent = 'Synchronizing…';
+  let syncedCount = 0;
+  let rejectedCount = 0;
+  const syncOwner = `tab-${(window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+  try {
+    const queue = await LumaOfflineStore.listSales(CURRENT_USER.uid);
+    for (const queuedEntry of queue.filter((s) => s.status === 'pending' || s.status === 'syncing')) {
+      const entry = await LumaOfflineStore.claimSaleForSync(queuedEntry.id, syncOwner);
+      if (!entry) continue; // Another tab owns it, or its lease is still active.
+      if (entry.userUid !== CURRENT_USER.uid || !CURRENT_USER.branchId || entry.branchId !== CURRENT_USER.branchId) {
+        await LumaOfflineStore.updateSale(entry.id, { status: 'needs_attention', lastError: 'This offline sale belongs to a different user or branch. A manager must review it.', syncOwner: null, syncLeaseUntil: null });
+        continue;
+      }
+      try {
+        const sale = await api.post('/sales', entry.payload, { idempotencyKey: entry.idempotencyKey });
+        await LumaOfflineStore.updateSale(entry.id, {
+          status: 'synced', serverSaleId: sale.id, serverReceiptNumber: sale.receiptNumber,
+          syncedAt: new Date().toISOString(), lastError: null,
+          syncOwner: null, syncLeaseUntil: null,
+        });
+        syncedCount += 1;
+      } catch (err) {
+        const status = Number(err && err.status);
+        const isPermanentClientError = status >= 400 && status < 500 && status !== 408 && status !== 429;
+        if (isPermanentClientError) {
+          rejectedCount += 1;
+          await LumaOfflineStore.updateSale(entry.id, { status: 'needs_attention', lastError: err.message || 'Server rejected this offline sale.', syncOwner: null, syncLeaseUntil: null });
+        } else {
+          await LumaOfflineStore.updateSale(entry.id, { status: 'pending', attempts: Number(entry.attempts || 0) + 1, lastError: err.message || 'Synchronization failed; will retry.', syncOwner: null, syncLeaseUntil: null });
+          if (!navigator.onLine || err.name === 'TypeError') break;
+        }
+      }
+    }
+    if (syncedCount || rejectedCount) {
+      // Refresh authoritative stock and re-apply only still-pending local stock
+      // reservations. Rejected transactions no longer reserve stock locally.
+      await loadProducts();
+      renderCategoryCards();
+      if (currentCategory) renderPicker(products.filter((p) => p.category === currentCategory));
+      if (syncedCount) toast(`${syncedCount} offline sale${syncedCount === 1 ? '' : 's'} synchronized.`, 'success');
+      if (rejectedCount) toast(`${rejectedCount} offline sale${rejectedCount === 1 ? '' : 's'} need manager review. Cached stock was refreshed.`, 'error');
+    }
+  } catch (err) {
+    toast(err.message || 'Could not read the offline sales queue.', 'error');
+  } finally {
+    await refreshOfflineStatus();
+  }
+}
+
+document.getElementById('syncPendingBtn').addEventListener('click', syncPendingOfflineSales);
+window.addEventListener('online', async () => { await loadProducts(); await refreshOfflineStatus(); await syncPendingOfflineSales(); });
+window.addEventListener('offline', () => { setOfflineStatus(true, 'Internet connection lost. The product list may use its last cached copy.'); refreshOfflineStatus(); });
+
+// --- Barcode scanner ---
+var html5QrCode;
+document.getElementById('scanBtnPos').addEventListener('click', () => {
+  document.getElementById('scanModal').style.display = 'flex';
+  html5QrCode = new Html5Qrcode('reader');
+  html5QrCode.start({ facingMode: 'environment' }, { fps: 10, qrbox: 220 }, onScanSuccess).catch(() => {
+    toast('Could not access camera', 'error');
+  });
+});
+function closeScanModal() {
+  document.getElementById('scanModal').style.display = 'none';
+  if (html5QrCode) html5QrCode.stop().catch(() => {});
+}
+async function onScanSuccess(decodedText) {
+  closeScanModal();
+  try {
+    let product = products.find((p) => String(p.barcode || '') === String(decodedText) || String(p.sku || '') === String(decodedText));
+    if (!product && navigator.onLine) product = await api.get(`/products/barcode/${encodeURIComponent(decodedText)}`);
+    if (!product) throw new Error('No cached product matches that barcode. Reconnect and refresh products.');
+    if (!products.find((p) => p.id === product.id)) products.push(product);
+    addToCart(product.id);
+    toast(`Added: ${product.name}`);
+  } catch (err) { toast(err.message || 'No product matches that barcode', 'error'); }
+}
+</script>
+</body>
+</html>
